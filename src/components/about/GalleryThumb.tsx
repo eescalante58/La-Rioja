@@ -1,4 +1,6 @@
-import React from "react";
+"use client";
+
+import React, { useState } from "react";
 import Image from "next/image";
 import { Play, Expand } from "lucide-react";
 import { formatDuration } from "@/lib/video-url";
@@ -68,11 +70,23 @@ export function GalleryThumb({
   const isYouTube = item.media_type === "youtube";
   const isLastWithMore = remainingCount > 0;
   const thumbSrc = resolveGalleryThumbUrl(item);
+  /** true cuando la imagen es vertical (alto > ancho): se muestra completa en lugar de recortada. */
+  const [isPortrait, setIsPortrait] = useState(false);
 
   return (
     <>
       {/* Imagen de fondo / portada */}
       <div className="relative w-full h-full">
+        {isPortrait && (
+          <Image
+            src={thumbSrc}
+            alt=""
+            fill
+            sizes="120px"
+            aria-hidden="true"
+            className="object-cover scale-110 blur-xl opacity-70"
+          />
+        )}
         <Image
           src={thumbSrc}
           alt=""
@@ -81,7 +95,13 @@ export function GalleryThumb({
           loading="lazy"
           placeholder="blur"
           blurDataURL={GALLERY_BLUR_PLACEHOLDER}
-          className="object-cover transform group-hover:scale-[1.04] transition-transform duration-500 motion-reduce:transform-none"
+          onLoad={(e) => {
+            const { naturalWidth, naturalHeight } = e.currentTarget;
+            if (naturalWidth > 0 && naturalHeight > naturalWidth) setIsPortrait(true);
+          }}
+          className={`${
+            isPortrait ? "object-contain" : "object-cover"
+          } transform group-hover:scale-[1.04] transition-transform duration-500 motion-reduce:transform-none`}
         />
       </div>
 
