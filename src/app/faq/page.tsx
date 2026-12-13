@@ -14,15 +14,19 @@ import { Button } from "@/components/ui/button";
 import { MessageSquare, Phone, ChevronRight } from "lucide-react";
 import Link from "next/link";
 import type { Metadata } from "next";
+import { pageOpenGraph, pageTwitter } from "@/lib/seo";
 import type { Faq } from "@/types/cms";
 import { getPageTabTitle } from "@/services/cms";
+
+/** Descripción para buscadores y tarjetas al compartir. */
+const FAQ_DESCRIPTION =
+  "Respuestas a las preguntas más comunes sobre nuestros programas, inscripción, servicios y cómo apoyar al Centro de Formación Laboral La Rioja en San Salvador, El Salvador.";
 
 export async function generateMetadata(): Promise<Metadata> {
   const tabTitle = await getPageTabTitle("faq", "Preguntas Frecuentes | La Rioja");
   return {
     title: { absolute: tabTitle },
-    description:
-      "Respuestas a las preguntas más comunes sobre nuestros programas, inscripción, servicios y cómo apoyar nuestra misión en El Salvador.",
+    description: FAQ_DESCRIPTION,
     keywords: [
       "preguntas frecuentes",
       "ayuda",
@@ -32,12 +36,8 @@ export async function generateMetadata(): Promise<Metadata> {
       "La Rioja FAQ",
     ],
     alternates: { canonical: "/faq" },
-    openGraph: {
-      title: tabTitle,
-      description:
-        "Respuestas a las preguntas más comunes sobre nuestros programas, inscripción, servicios y cómo apoyar nuestra misión en El Salvador.",
-      url: "/faq",
-    },
+    openGraph: pageOpenGraph({ title: tabTitle, description: FAQ_DESCRIPTION, url: "/faq" }),
+    twitter: pageTwitter(tabTitle, FAQ_DESCRIPTION),
   };
 }
 

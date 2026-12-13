@@ -5,6 +5,7 @@ import { MapPin, Phone, Mail, ArrowUpRight } from "lucide-react";
 import { getSectionContent, getPageContent } from "@/services/cms";
 import { isMatriculaActive } from "@/lib/matricula/matricula-service";
 import type { SiteContent } from "@/types/cms";
+import { CONTACT_FALLBACK } from "@/lib/seo/site-contact";
 
 /**
  * Botón accesible de red social con icono oficial y área táctil mínima de 44x44px (WCAG 2.2).
@@ -65,13 +66,13 @@ export async function Footer() {
   const mapsDesc = mapsRow?.description?.trim() || "";
 
   // Datos dinámicos de contacto desde el CMS con fallback
-  const tel1 = ctaMeta.telefono_1 || "7731-0792";
-  const tel2 = ctaMeta.telefono_2 || "2248-4198";
+  const tel1 = ctaMeta.telefono_1 || CONTACT_FALLBACK.telefono1;
+  const tel2 = ctaMeta.telefono_2 || CONTACT_FALLBACK.telefono2;
   const direccion =
     ctaMeta.direccion ||
     (mapsDesc && !mapsDesc.startsWith("http")
       ? mapsDesc
-      : "Urb. Lomas de Altamira, Calzada El Zenzontle, block 2 #7, San Salvador");
+      : CONTACT_FALLBACK.direccion);
 
   const getSocialLink = (key: string): string => {
     if (!Array.isArray(socialLinks)) return "#";
@@ -109,7 +110,7 @@ export async function Footer() {
   const ytUrl =
     getSocialLink("youtube") !== "#"
       ? getSocialLink("youtube")
-      : "https://www.youtube.com/@LaRiojaCFL";
+      : CONTACT_FALLBACK.youtube;
   const xUrl = getSocialLink("x") !== "#" ? getSocialLink("x") : getSocialLink("twitter");
 
   // Obtener correo desde CMS (page = 'social media', section_key = 'email', campo description)
@@ -119,7 +120,7 @@ export async function Footer() {
     : null;
   const rawEmail = emailRow?.description?.trim();
   const cleanEmail = rawEmail ? rawEmail.replace(/^(?:https?:\/\/|mailto:)+/i, "").trim() : "";
-  const emailVal = cleanEmail && cleanEmail !== "#" ? cleanEmail : "lariojacflsv@gmail.com";
+  const emailVal = cleanEmail && cleanEmail !== "#" ? cleanEmail : CONTACT_FALLBACK.email;
 
   return (
     <footer

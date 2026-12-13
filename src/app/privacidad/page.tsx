@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { OG_IMAGE } from "@/lib/seo";
 import Link from "next/link";
 import { ShieldCheck, Mail, Phone, MapPin, CalendarClock, ArrowLeft } from "lucide-react";
 import { Navbar } from "@/components/layout/Navbar";
@@ -49,6 +50,8 @@ export async function generateMetadata(): Promise<Metadata> {
       url: PRIVACY_PATH,
       type: "article",
       locale: "es_SV",
+      siteName: "La Rioja",
+      images: [OG_IMAGE],
     },
   };
 }

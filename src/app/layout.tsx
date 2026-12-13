@@ -1,5 +1,6 @@
 import { SITE_URL } from "@/lib/site";
 import type { Metadata } from "next";
+import { OG_IMAGE } from "@/lib/seo";
 import { Montserrat, Inter } from "next/font/google";
 import "./globals.css";
 import { ThemeProvider } from "@/components/layout/ThemeProvider";
@@ -32,6 +33,7 @@ export const metadata: Metadata = {
     "discapacidad intelectual",
     "formación laboral",
     "El Salvador",
+    "San Salvador",
     "inclusión social",
     "centro de formación",
     "La Rioja",
@@ -55,14 +57,7 @@ export const metadata: Metadata = {
       "La Rioja - Formación Laboral para Personas con Discapacidad Intelectual",
     description:
       "Formando futuros e integrando vidas: Centro especializado en la formación laboral y el desarrollo integral para personas con discapacidad intelectual en El Salvador.",
-    images: [
-      {
-        url: "/LogoLaRioja.webp",
-        width: 1200,
-        height: 630,
-        alt: "La Rioja - Institución de Formación Laboral",
-      },
-    ],
+    images: [OG_IMAGE],
   },
   twitter: {
     card: "summary_large_image",
@@ -70,7 +65,7 @@ export const metadata: Metadata = {
       "La Rioja - Formación Laboral para Personas con Discapacidad Intelectual",
     description:
       "Formando futuros e integrando vidas: Centro especializado en la formación laboral y el desarrollo integral para personas con discapacidad intelectual en El Salvador.",
-    images: ["/LogoLaRioja.webp"],
+    images: [OG_IMAGE.url],
   },
   icons: {
     icon: [
@@ -83,6 +78,12 @@ export const metadata: Metadata = {
     apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
   },
   manifest: "/manifest.json",
+  // Search Console: si se verifica con etiqueta HTML, pegar el código en la
+  // variable NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION de Vercel (sin la etiqueta,
+  // solo el valor de content). Sin la variable no se agrega nada.
+  ...(process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION
+    ? { verification: { google: process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION } }
+    : {}),
 };
 
 export const viewport = {

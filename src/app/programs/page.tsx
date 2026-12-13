@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { pageOpenGraph, pageTwitter, withCity } from "@/lib/seo";
 import { Navbar } from "@/components/layout/Navbar";
 import { Footer } from "@/components/layout/Footer";
 import { SectionNav, type SectionLink } from "@/components/about/SectionNav";
@@ -46,15 +47,16 @@ import { getMatriculaPageData } from "@/lib/matricula/matricula-service";
 import type { MatriculaWhatsAppConfig, MatriculaUtmConfig } from "@/lib/validation/matricula";
 
 const DESCRIPTION =
-  "Programas de La Rioja para personas con discapacidad intelectual: Colegio La Rioja (12 a 20 años) y CFL La Rioja (20 a 55 años), ruta de cinco niveles, talleres vocacionales y proceso de admisión.";
+  "Programas de La Rioja en San Salvador para personas con discapacidad intelectual: Colegio La Rioja (12 a 20 años) y CFL La Rioja (20 a 55 años), ruta de cinco niveles, talleres vocacionales y proceso de admisión.";
 
 export async function generateMetadata(): Promise<Metadata> {
-  const tabTitle = await getPageTabTitle("programs", "Programas | La Rioja");
+  const tabTitle = withCity(await getPageTabTitle("programs", "Programas | La Rioja"));
   return {
     title: { absolute: tabTitle },
     description: DESCRIPTION,
     alternates: { canonical: "/programs" },
-    openGraph: { title: tabTitle, description: DESCRIPTION, url: "/programs" },
+    openGraph: pageOpenGraph({ title: tabTitle, description: DESCRIPTION, url: "/programs" }),
+    twitter: pageTwitter(tabTitle, DESCRIPTION),
   };
 }
 

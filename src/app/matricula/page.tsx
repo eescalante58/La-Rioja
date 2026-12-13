@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { OG_IMAGE } from "@/lib/seo";
 import { notFound } from "next/navigation";
 import { Navbar } from "@/components/layout/Navbar";
 import { Footer } from "@/components/layout/Footer";
@@ -27,7 +28,8 @@ export async function generateMetadata(): Promise<Metadata> {
     seo?.description ||
     "Admisiones e inscripciones 2027 para Colegio y Centro de Formación Laboral La Rioja.";
   const canonicalPath = (meta.canonical_path as string) || "/matricula";
-  const ogImage = seo?.image_url || "/logo.svg";
+  // WhatsApp y Facebook no muestran SVG: el respaldo es la imagen JPG del sitio.
+  const ogImage = seo?.image_url || OG_IMAGE.url;
 
   return {
     title: { absolute: title },
