@@ -2,6 +2,8 @@ import { getPageContent, getPageTabTitle } from "@/services/cms";
 import { createStaticClient } from "@/lib/supabase/server";
 import { getTalleres, numeroEnPalabras } from "@/lib/talleres";
 import type { Metadata } from "next";
+import { pageOpenGraph, pageTwitter, withCity } from "@/lib/seo";
+import { OrganizationJsonLd } from "@/components/seo/OrganizationJsonLd";
 
 import { Navbar } from "@/components/layout/Navbar";
 import { Footer } from "@/components/layout/Footer";
@@ -18,18 +20,17 @@ import { HomeCta } from "@/components/home/HomeCta";
 export const revalidate = 3600;
 
 export async function generateMetadata(): Promise<Metadata> {
-  const tabTitle = await getPageTabTitle("home", "La Rioja - Centro de Formación Laboral");
+  const tabTitle = withCity(
+    await getPageTabTitle("home", "La Rioja - Centro de Formación Laboral"),
+  );
+  const description =
+    "Centro de Formación Laboral La Rioja en San Salvador: formamos jóvenes y adultos con discapacidad intelectual para el trabajo y la vida. Conocé nuestros programas, talleres y cómo apoyarnos.";
   return {
     title: { absolute: tabTitle },
-    description:
-      "Formamos jóvenes y adultos con discapacidad intelectual para el trabajo y la vida. Conocé nuestros programas, talleres y cómo apoyarnos.",
+    description,
     alternates: { canonical: "/" },
-    openGraph: {
-      title: tabTitle,
-      description:
-        "Formamos jóvenes y adultos con discapacidad intelectual para el trabajo y la vida. Conocé nuestros programas, talleres y cómo apoyarnos.",
-      url: "/",
-    },
+    openGraph: pageOpenGraph({ title: tabTitle, description, url: "/" }),
+    twitter: pageTwitter(tabTitle, description),
   };
 }
 
@@ -152,6 +153,7 @@ export default async function Home() {
       <HomeCta cta={byKey["cl_cta"] ?? null} whatsapp={whatsappGlobal} />
 
       <Footer />
+      <OrganizationJsonLd />
     </main>
   );
 }

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { pageOpenGraph, pageTwitter, withCity } from "@/lib/seo";
 import { Navbar } from "@/components/layout/Navbar";
 import { Footer } from "@/components/layout/Footer";
 import { AboutHero } from "@/components/about/AboutHero";
@@ -30,15 +31,16 @@ import type { AdmissionModalConfig } from "@/components/programs/AdmissionSteps"
 import type { MatriculaWhatsAppConfig, MatriculaUtmConfig } from "@/lib/validation/matricula";
 
 const DESCRIPTION =
-  "Conoce a La Rioja: ASPAPREM desde 1994 y el Centro de Formación Laboral para personas con discapacidad intelectual en El Salvador. Historia, modelo de atención, talleres y cómo nos sostenemos.";
+  "Conoce a La Rioja: ASPAPREM desde 1994 y el Centro de Formación Laboral para personas con discapacidad intelectual en San Salvador, El Salvador. Historia, modelo de atención, talleres y cómo nos sostenemos.";
 
 export async function generateMetadata(): Promise<Metadata> {
-  const tabTitle = await getPageTabTitle("quienes somos", "Quiénes Somos | La Rioja");
+  const tabTitle = withCity(await getPageTabTitle("quienes somos", "Quiénes Somos | La Rioja"));
   return {
     title: { absolute: tabTitle },
     description: DESCRIPTION,
     alternates: { canonical: "/about" },
-    openGraph: { title: tabTitle, description: DESCRIPTION, url: "/about" },
+    openGraph: pageOpenGraph({ title: tabTitle, description: DESCRIPTION, url: "/about" }),
+    twitter: pageTwitter(tabTitle, DESCRIPTION),
   };
 }
 

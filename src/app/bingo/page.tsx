@@ -1,4 +1,5 @@
 import { Metadata } from "next";
+import { pageOpenGraph, pageTwitter } from "@/lib/seo";
 import Link from "next/link";
 import { Navbar } from "@/components/layout/Navbar";
 import GalleryGrid from "@/components/gallery/GalleryGrid";
@@ -8,17 +9,17 @@ import { getGalleryImages, getGalleryEvent } from "@/app/admin/cms/gallery-actio
 import { getPageContent, getPageTabTitle } from "@/services/cms";
 import type { SiteContent } from "@/types/cms";
 
+/** Descripción para buscadores y tarjetas al compartir. */
+const DESCRIPTION = "Galería de fotos oficial del Bingo La Rioja 2026.";
+
 export async function generateMetadata(): Promise<Metadata> {
   const tabTitle = await getPageTabTitle("bingo", "Galería La Rioja 2026 | La Rioja");
   return {
     title: { absolute: tabTitle },
-    description: "Galería de fotos oficial del Bingo La Rioja 2026.",
+    description: DESCRIPTION,
     alternates: { canonical: "/bingo" },
-    openGraph: {
-      title: tabTitle,
-      description: "Galería de fotos oficial del Bingo La Rioja 2026.",
-      url: "/bingo",
-    },
+    openGraph: pageOpenGraph({ title: tabTitle, description: DESCRIPTION, url: "/bingo" }),
+    twitter: pageTwitter(tabTitle, DESCRIPTION),
   };
 }
 

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { pageOpenGraph, pageTwitter } from "@/lib/seo";
 import { Navbar } from "@/components/layout/Navbar";
 import { Footer } from "@/components/layout/Footer";
 import { SupportHero } from "@/components/apoyanos/SupportHero";
@@ -22,7 +23,8 @@ export async function generateMetadata(): Promise<Metadata> {
     title: { absolute: tabTitle },
     description: DESCRIPTION,
     alternates: { canonical: "/apoyanos" },
-    openGraph: { title: tabTitle, description: DESCRIPTION, url: "/apoyanos" },
+    openGraph: pageOpenGraph({ title: tabTitle, description: DESCRIPTION, url: "/apoyanos" }),
+    twitter: pageTwitter(tabTitle, DESCRIPTION),
   };
 }
 

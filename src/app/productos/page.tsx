@@ -1,4 +1,5 @@
 import { Metadata } from "next";
+import { pageOpenGraph, pageTwitter } from "@/lib/seo";
 import { HeartHandshake } from "lucide-react";
 import { Navbar } from "@/components/layout/Navbar";
 import { Footer } from "@/components/layout/Footer";
@@ -14,19 +15,18 @@ import {
 import { getPublicShop } from "@/app/admin/productos/actions";
 import { getPageContent, getPageTabTitle } from "@/services/cms";
 
+/** Descripción para buscadores y tarjetas al compartir. */
+const DESCRIPTION =
+  "Conoce los productos elaborados por los estudiantes de los talleres de La Rioja en San Salvador. Cada compra apoya su formación laboral.";
+
 export async function generateMetadata(): Promise<Metadata> {
   const tabTitle = await getPageTabTitle("productos", "La Rioja Shop | La Rioja");
   return {
     title: { absolute: tabTitle },
-    description:
-      "Conoce los productos elaborados por los estudiantes de los talleres de La Rioja. Cada compra apoya su formación laboral.",
+    description: DESCRIPTION,
     alternates: { canonical: "/productos" },
-    openGraph: {
-      title: tabTitle,
-      description:
-        "Conoce los productos elaborados por los estudiantes de los talleres de La Rioja. Cada compra apoya su formación laboral.",
-      url: "/productos",
-    },
+    openGraph: pageOpenGraph({ title: tabTitle, description: DESCRIPTION, url: "/productos" }),
+    twitter: pageTwitter(tabTitle, DESCRIPTION),
   };
 }
 
