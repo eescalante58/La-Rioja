@@ -1,7 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/server";
-import { randomInt, createHash } from "node:crypto";
-import { authorizeKiosk, requireWheelSalt, WheelSaltMissingError } from "@/lib/kiosk-key";
+import { randomInt } from "node:crypto";
+import {
+  checkPrizeLimit,
+  countTableWinners,
+  drawErrorResponse,
+  openDraw,
+  parseWheelId,
+  recordSpin,
+} from "@/lib/draw-core";
 
 interface ParticipatingCard {
   id: number;
@@ -19,48 +26,28 @@ interface ParticipatingCard {
  * 4. Audita en wheel_spins (misma tabla que la ruleta).
  */
 export async function POST(request: NextRequest) {
-  const { searchParams } = new URL(request.url);
-  const wheelIdStr = searchParams.get("id");
+  const parsed = parseWheelId(request, "ID de tómbola requerido");
+  if (!parsed.ok) return parsed.response;
 
-  if (!wheelIdStr) {
-    return NextResponse.json(
-      { success: false, error: "ID de tómbola requerido" },
-      { status: 400 },
-    );
-  }
-
-  const wheelId = parseInt(wheelIdStr);
   const supabase = createAdminClient();
 
   try {
-    // 1. Config de la ruleta (debe estar publicada y ser de tómbola)
-    const { data: cfg, error } = await supabase
-      .from("wheel_configs")
-      .select("*")
-      .eq("id", wheelId)
-      .eq("published", true)
-      .single();
-
-    if (error || !cfg) {
-      return NextResponse.json(
-        { success: false, error: "La tómbola no está disponible o no está publicada." },
-        { status: 404 },
-      );
-    }
-    // Clave de kiosko (o sesión de administrador) antes de tocar nada.
-    const denied = await authorizeKiosk(request, cfg);
-    if (denied) return denied;
-
-    if (cfg.mode === "Premios") {
-      return NextResponse.json(
-        { success: false, error: "Esta ruleta no es de tómbola." },
-        { status: 400 },
-      );
-    }
-
-    // WHEEL_SALT se exige antes de marcar ganador: así un fallo de
-    // configuración no deja un cartón sorteado sin auditoría.
-    const salt = requireWheelSalt();
+    // 1. Config de la ruleta (debe estar publicada y ser de tómbola), clave
+    // de kiosko y WHEEL_SALT (lógica común en draw-core). WHEEL_SALT se exige
+    // antes de marcar ganador: así un fallo de configuración no deja un
+    // cartón sorteado sin auditoría.
+    const draw = await openDraw(request, supabase, parsed.wheelId, {
+      notFoundMessage: "La tómbola no está disponible o no está publicada.",
+      precheck: (cfg) =>
+        cfg.mode === "Premios"
+          ? NextResponse.json(
+              { success: false, error: "Esta ruleta no es de tómbola." },
+              { status: 400 },
+            )
+          : null,
+    });
+    if (!draw.ok) return draw.response;
+    const { cfg, salt } = draw;
 
     // Participantes sortea los cartones auto-registrados por los asistentes
     // en /registro; Cartones usa la carga masiva de vendidos/donados.
@@ -70,24 +57,13 @@ export async function POST(request: NextRequest) {
         : "wheel_participating_cards";
 
     const prizesNumber = cfg.prizes_number ?? 0;
-    const { count: winnerCount } = await supabase
-      .from(table)
-      .select("id", { count: "exact", head: true })
-      .eq("wheel_id", cfg.id)
-      .eq("is_winner", true);
+    const winnerCount = await countTableWinners(supabase, table, cfg.id);
 
-    if (prizesNumber > 0 && (winnerCount ?? 0) >= prizesNumber) {
-      return NextResponse.json(
-        {
-          success: false,
-          finished: true,
-          error: `La tómbola ya completó los ${prizesNumber} premios configurados.`,
-          winnerCount: winnerCount ?? 0,
-          prizesNumber,
-        },
-        { status: 400 },
-      );
-    }
+    const limitReached = checkPrizeLimit(cfg, winnerCount, {
+      message: (n) => `La tómbola ya completó los ${n} premios configurados.`,
+      deliveredKey: "winnerCount",
+    });
+    if (limitReached) return limitReached;
 
     // 2. Cartones aún no ganadores
     const { data: participants, error: partError } = await supabase
@@ -154,24 +130,12 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 5. Auditoría (mismo esquema que wheel_spins de la ruleta)
-    const spunAt = new Date().toISOString();
-    const hashData = `${cfg.id}|null|Cartón #${winner.card_number}|${winner.card_number}|${spunAt}|${salt}`;
-    const verificationHash = createHash("sha256").update(hashData).digest("hex");
-
-    const { error: auditError } = await supabase.from("wheel_spins").insert({
-      wheel_id: cfg.id,
-      company_id: cfg.company_id,
-      event_id: cfg.event_id,
-      mode: cfg.mode,
-      wheel_name: cfg.wheel_name,
-      item_id: null,
-      winner_label: `Cartón #${winner.card_number}`,
-      card_number: winner.card_number,
-      prize_label: null,
-      spun_by: null, // giro público
-      spun_at: spunAt,
-      verification_hash: verificationHash,
+    // 5. Auditoría (mismo esquema que wheel_spins de la ruleta; firma en draw-core)
+    const { error: auditError } = await recordSpin(supabase, cfg, salt, {
+      itemId: null,
+      winnerLabel: `Cartón #${winner.card_number}`,
+      cardNumber: winner.card_number,
+      prizeLabel: null,
     });
 
     if (auditError) {
@@ -184,21 +148,10 @@ export async function POST(request: NextRequest) {
       success: true,
       winnerCardNumber: winner.card_number,
       remainingCount: participants.length - 1,
-      winnerCount: (winnerCount ?? 0) + 1,
+      winnerCount: winnerCount + 1,
       prizesNumber,
     });
   } catch (err: unknown) {
-    if (err instanceof WheelSaltMissingError) {
-      console.error(err.message);
-      return NextResponse.json(
-        { success: false, error: err.message, code: "WHEEL_SALT_MISSING" },
-        { status: 500 },
-      );
-    }
-    console.error("Error spinning tombola in API:", err);
-    return NextResponse.json(
-      { success: false, error: "Internal Server Error" },
-      { status: 500 },
-    );
+    return drawErrorResponse(err, "Error spinning tombola in API:");
   }
 }
