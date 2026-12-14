@@ -55,6 +55,7 @@ import {
 import { formatCurrency, formatEventDate } from "./dashboard/format";
 import { useDashboardRealtime } from "./dashboard/useDashboardRealtime";
 import { useUniversalSearch } from "./dashboard/useUniversalSearch";
+import DateSalesModal from "./dashboard/DateSalesModal";
 import type {
   CardPriceSummary,
   CardTypeSummary,
@@ -124,9 +125,8 @@ export default function RealtimeDashboardWrapper({
   initialData,
 }: RealtimeDashboardWrapperProps) {
   const [data, setData] = useState<DashboardData>(initialData);
-  const [isDateDetailOpen, setIsDateDetailOpen] = useState(false);
-  const [selectedDate, setSelectedDate] = useState("");
-  const [dateInvoices, setDateInvoices] = useState<DateInvoice[]>([]);
+  /** Fecha abierta en el modal "Ventas del Día" (null = cerrado). */
+  const [dateModalDate, setDateModalDate] = useState<string | null>(null);
   /** Drill-down de la fecha del evento: resumen de ventas de ese día. */
   const [isEventDateSummaryOpen, setIsEventDateSummaryOpen] = useState(false);
   const [eventDateSummary, setEventDateSummary] = useState<SalesSummaryGroup[]>([]);
@@ -238,20 +238,25 @@ export default function RealtimeDashboardWrapper({
     onRefreshed: loadSummaries,
   });
 
-  const handleDateDrillDown = async (date: string) => {
-    setSelectedDate(date);
-    setIsLoadingDrillDown(true);
-    const res = await dashApi<DashApiResponse<DateInvoice[]>>(
-      "invoices-by-date",
-      `&date=${encodeURIComponent(date)}`,
-    );
+  const handleDateDrillDown = (date: string) => setDateModalDate(date);
+
+  /**
+   * Abre la consulta de factura (apilada) tras cargarla vía /api/invoice.
+   * Devuelve `true` si se abrió; si falla avisa con `alert`.
+   */
+  const consultInvoice = async (
+    invoiceNumber: string | number,
+  ): Promise<boolean> => {
+    const res = await fetchInvoiceByNumber(invoiceNumber);
     if (res.success && res.data) {
-      setDateInvoices(res.data);
-      setIsDateDetailOpen(true);
-    } else {
-      alert("Error al cargar detalles: " + (res.error || "Sin datos"));
+      setConsultingInvoice(res.data);
+      setIsConsultInvoiceOpen(true);
+      return true;
     }
-    setIsLoadingDrillDown(false);
+    alert(
+      "Error al cargar detalles de factura: " + (res.error || "Sin datos"),
+    );
+    return false;
   };
 
   /**
@@ -1184,135 +1189,13 @@ export default function RealtimeDashboardWrapper({
       </section>
 
       {/* Modal: Detalle de Ventas por Fecha */}
-      <Dialog
-        open={isDateDetailOpen}
-        onClose={() => setIsDateDetailOpen(false)}
-        static={true}
-      >
-        <div className="fixed inset-0 bg-black/50 sm:backdrop-blur-sm z-[100]" />
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-2 sm:p-4">
-          <DialogPanel className="max-w-5xl w-full bg-white dark:bg-gray-950 p-4 sm:p-6 rounded-2xl sm:shadow-xl border border-gray-200 dark:border-gray-800 max-h-[90vh] sm:max-h-[85vh] overflow-hidden flex flex-col">
-            <div className="flex items-center justify-between mb-6 border-b border-gray-100 dark:border-gray-800 pb-4">
-              <div className="flex items-center gap-3">
-                <div className="p-2 bg-blue-50 dark:bg-blue-500/10 rounded-lg text-blue-600 dark:text-blue-400">
-                  <DollarSign size={24} />
-                </div>
-                <div>
-                  <Title className="dark:text-white">
-                    Ventas del Día: {selectedDate}
-                  </Title>
-                  <div className="flex items-center gap-2 mt-1">
-                    <Text className="text-xs">Detalle de facturas cobradas</Text>
-                    <Badge size="xs" color="blue">
-                      {dateInvoices.length} factura{dateInvoices.length === 1 ? "" : "s"}
-                    </Badge>
-                  </div>
-                </div>
-              </div>
-              <Button
-                variant="light"
-                icon={X}
-                onClick={() => setIsDateDetailOpen(false)}
-              />
-            </div>
-
-            <div className="flex-1 overflow-auto custom-scrollbar">
-              <MobileCardTable className="sm:min-w-[600px] md:min-w-full">
-                <Table>
-                  <TableHead>
-                    <TableRow>
-                      <TableHeaderCell className="dark:text-slate-400 uppercase text-[10px]">
-                        Factura
-                      </TableHeaderCell>
-                      <TableHeaderCell className="dark:text-slate-400 uppercase text-[10px]">
-                        Cliente
-                      </TableHeaderCell>
-                      <TableHeaderCell className="dark:text-slate-400 uppercase text-[10px]">
-                        Vendedor
-                      </TableHeaderCell>
-                      <TableHeaderCell className="dark:text-slate-400 uppercase text-[10px]">
-                        Pago
-                      </TableHeaderCell>
-                      <TableHeaderCell className="text-right dark:text-slate-400 uppercase text-[10px]">
-                        Cartones
-                      </TableHeaderCell>
-                      <TableHeaderCell className="text-right dark:text-slate-400 uppercase text-[10px]">
-                        Monto
-                      </TableHeaderCell>
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {dateInvoices.map((inv) => (
-                      <TableRow key={inv.invoice_number}>
-                        <TableCell className="font-medium whitespace-nowrap">
-                          <button
-                            type="button"
-                            className="text-larioja-verde font-bold hover:underline whitespace-nowrap"
-                            onClick={async () => {
-                              setIsLoadingDrillDown(true);
-                              const res = await fetchInvoiceByNumber(inv.invoice_number);
-                              if (res.success && res.data) {
-                                /* El modal del día queda montado detrás
-                                   (la consulta va apilada, stacked): al
-                                   cerrarla se regresa a este listado. */
-                                setConsultingInvoice(res.data);
-                                setIsConsultInvoiceOpen(true);
-                              } else {
-                                alert("Error al cargar detalles de factura: " + (res.error || "Sin datos"));
-                              }
-                              setIsLoadingDrillDown(false);
-                            }}
-                          >
-                            #{inv.invoice_number}
-                          </button>
-                        </TableCell>
-                        <TableCell className="dark:text-slate-200 truncate max-w-[200px]">
-                          {inv.customer_name}
-                        </TableCell>
-                        <TableCell className="dark:text-slate-400 whitespace-nowrap">
-                          {inv.manager_name || "-"}
-                        </TableCell>
-                        <TableCell className="whitespace-nowrap">
-                          <Badge size="xs" color="slate">
-                            {inv.payment_method}
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="text-right dark:text-slate-200 whitespace-nowrap">
-                          {inv.cards_number ?? "—"}
-                        </TableCell>
-                        <TableCell className="text-right font-bold dark:text-white whitespace-nowrap">
-                          {formatCurrency(inv.total_amount)}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </MobileCardTable>
-            </div>
-
-            <div className="mt-6 pt-4 border-t border-gray-100 dark:border-gray-800 flex justify-between items-center flex-shrink-0">
-              <Text className="font-bold">
-                {dateInvoices.length} factura
-                {dateInvoices.length === 1 ? "" : "s"} ·{" "}
-                {dateInvoices.reduce(
-                  (s, i) => s + (Number(i.cards_number) || 0),
-                  0,
-                )}{" "}
-                cartones · Total:{" "}
-                {formatCurrency(
-                  dateInvoices.reduce((s, i) => s + Number(i.total_amount), 0),
-                )}
-              </Text>
-              <Button
-                onClick={() => setIsDateDetailOpen(false)}
-                className="bg-larioja-azul"
-              >
-                Cerrar
-              </Button>
-            </div>
-          </DialogPanel>
-        </div>
-      </Dialog>
+      {dateModalDate !== null && (
+        <DateSalesModal
+          date={dateModalDate}
+          onClose={() => setDateModalDate(null)}
+          onConsultInvoice={consultInvoice}
+        />
+      )}
 
       {/* Modal: Resumen de ventas de la fecha del evento */}
       <Dialog
