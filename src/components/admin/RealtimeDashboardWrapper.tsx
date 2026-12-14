@@ -61,6 +61,7 @@ import ManagerBreakdownModal from "./dashboard/ManagerBreakdownModal";
 import CustomerInvoicesModal from "./dashboard/CustomerInvoicesModal";
 import QuickCardDetailModal from "./dashboard/QuickCardDetailModal";
 import StudentCardsModal from "./dashboard/StudentCardsModal";
+import RealizedSalesModal from "./dashboard/RealizedSalesModal";
 import type {
   CardPriceSummary,
   CardTypeSummary,
@@ -1060,145 +1061,13 @@ export default function RealtimeDashboardWrapper({
       )}
 
       {/* Modal: Detalle de Ventas Realizadas (Drill down) */}
-      <Dialog open={isRealizedOpen} onClose={() => setIsRealizedOpen(false)} static={true}>
-        <div className="fixed inset-0 bg-gray-500/30 dark:bg-black/50 backdrop-blur-sm z-[100]" />
-        <div className="fixed inset-0 z-[110] flex items-center justify-center p-4">
-          <DialogPanel className="max-w-5xl w-full bg-white dark:bg-gray-900 p-6 rounded-2xl shadow-xl border border-gray-200 dark:border-gray-800 flex flex-col max-h-[95vh]">
-            <div className="flex items-center justify-between mb-6">
-              <div className="flex items-center gap-3">
-                <div className="bg-amber-50 p-2 rounded-lg text-amber-600">
-                  <TrendingUp size={24} />
-                </div>
-                <div>
-                  <Title>Análisis de Ventas por Día</Title>
-                  <Text className="text-xs">Ventas acumuladas y conteo de facturas del evento.</Text>
-                </div>
-              </div>
-              <button
-                onClick={() => setIsRealizedOpen(false)}
-                className="p-2 text-gray-400 hover:text-gray-900 dark:hover:text-white transition-colors"
-              >
-                <X size={24} />
-              </button>
-            </div>
-
-            <div className="flex-1 overflow-y-auto pr-2 custom-scrollbar">
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-                {/* Tabla de ventas por día */}
-                <div className="flex flex-col">
-                  <Flex justifyContent="between" alignItems="center" className="mb-4">
-                    <Title className="text-sm font-bold uppercase text-gray-500">Detalle Diario</Title>
-                    <div className="flex gap-4">
-                      <div className="text-right">
-                        <Text className="text-[10px] font-bold uppercase text-slate-400">Total Facturas</Text>
-                        <Text className="text-sm font-black text-larioja-azul dark:text-larioja-amarillo">
-                          {(data.dailySales || []).reduce((acc: number, d: DailySale) => acc + (d.count || 0), 0)}
-                        </Text>
-                      </div>
-                      <div className="text-right border-l border-gray-100 dark:border-gray-800 pl-4">
-                        <Text className="text-[10px] font-bold uppercase text-slate-400">Total Cartones</Text>
-                        <Text className="text-sm font-black text-larioja-azul dark:text-larioja-amarillo">
-                          {(data.dailySales || []).reduce((acc: number, d: DailySale) => acc + (d.cards || 0), 0)}
-                        </Text>
-                      </div>
-                      <div className="text-right border-l border-gray-100 dark:border-gray-800 pl-4">
-                        <Text className="text-[10px] font-bold uppercase text-slate-400">Total Ventas</Text>
-                        <Text className="text-sm font-black text-larioja-verde">
-                          {formatCurrency((data.dailySales || []).reduce((acc: number, d: DailySale) => acc + d.total, 0))}
-                        </Text>
-                      </div>
-                    </div>
-                  </Flex>
-                  <Table>
-                    <TableHead>
-                      <TableRow className="bg-gray-50 dark:bg-slate-800/50">
-                        <TableHeaderCell>Fecha</TableHeaderCell>
-                        <TableHeaderCell className="text-right">Facturas</TableHeaderCell>
-                        <TableHeaderCell className="text-right">Total Ventas</TableHeaderCell>
-                      </TableRow>
-                    </TableHead>
-                    <TableBody>
-                      {[...(data.dailySales || [])]
-                        .sort((a, b) => b.date.localeCompare(a.date))
-                        .map((day) => (
-                          <TableRow key={day.date}>
-                            <TableCell className="font-medium">{day.date}</TableCell>
-                            <TableCell className="text-right">
-                              <Badge size="xs" color="blue">{day.count}</Badge>
-                            </TableCell>
-                            <TableCell className="text-right font-bold text-emerald-600 dark:text-emerald-400">
-                              {formatCurrency(day.total)}
-                            </TableCell>
-                          </TableRow>
-                        ))}
-                    </TableBody>
-                  </Table>
-                </div>
-
-                {/* Gráfico de ventas acumuladas */}
-                <div className="flex flex-col">
-                  <Title className="text-sm font-bold uppercase text-gray-500 mb-4">Ventas Acumuladas</Title>
-                  <div className="min-h-[300px]">
-                    {(() => {
-                      let cumulativeTotal = 0;
-                      let cumulativeCount = 0;
-                      const chartData = [...(data.dailySales || [])]
-                        .sort((a, b) => a.date.localeCompare(b.date))
-                        .map((day) => {
-                          cumulativeTotal += day.total;
-                          cumulativeCount += day.count;
-                          return {
-                            date: day.date,
-                            "Total Ventas": cumulativeTotal,
-                            "Cant. Facturas": cumulativeCount,
-                          };
-                        });
-
-                      return (
-                        <AreaChart
-                          className="h-72 mt-4"
-                          data={chartData}
-                          index="date"
-                          categories={["Total Ventas", "Cant. Facturas"]}
-                          colors={["amber", "blue"]}
-                          valueFormatter={(number: number) =>
-                            Intl.NumberFormat("us").format(number).toString()
-                          }
-                          yAxisWidth={60}
-                          showAnimation={true}
-                        />
-                      );
-                    })()}
-                  </div>
-                  <div className="mt-4 p-4 bg-blue-50 dark:bg-blue-900/20 rounded-xl border border-blue-100 dark:border-blue-800">
-                    <Flex>
-                        <div>
-                          <Text className="text-[10px] uppercase font-bold text-blue-700 dark:text-blue-300">Total General</Text>
-                          <Metric className="text-xl font-black text-blue-900 dark:text-white">{formatCurrency(data.realized || 0)}</Metric>
-                        </div>
-                        <div className="text-right">
-                          <Text className="text-[10px] uppercase font-bold text-blue-700 dark:text-blue-300">Total Facturas</Text>
-                          <Metric className="text-xl font-black text-blue-900 dark:text-white">
-                            {(data.dailySales || []).reduce((acc: number, d: DailySale) => acc + d.count, 0)}
-                          </Metric>
-                        </div>
-                    </Flex>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="mt-8 flex justify-end">
-              <Button
-                variant="secondary"
-                onClick={() => setIsRealizedOpen(false)}
-              >
-                Cerrar
-              </Button>
-            </div>
-          </DialogPanel>
-        </div>
-      </Dialog>
+      {isRealizedOpen && (
+        <RealizedSalesModal
+          dailySales={data.dailySales}
+          realized={data.realized}
+          onClose={() => setIsRealizedOpen(false)}
+        />
+      )}
 
       {/* Panel 2: Resumen de actividad y estadísticas generales */}
       <section className="space-y-6 pt-6 border-t border-gray-100 dark:border-gray-800">
