@@ -1,8 +1,7 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
-import { createClient } from "@/lib/supabase/client";
 import {
   Card,
   Title,
@@ -54,6 +53,7 @@ import {
   type DashApiResponse,
 } from "./dashboard/dashboard-api";
 import { formatCurrency, formatEventDate } from "./dashboard/format";
+import { useDashboardRealtime } from "./dashboard/useDashboardRealtime";
 import type {
   CardPriceSummary,
   CardTypeSummary,
@@ -186,33 +186,6 @@ export default function RealtimeDashboardWrapper({
   const [registeredCards, setRegisteredCards] = useState<RegisteredCard[]>([]);
   /** Filtro del modal de reportados: folio, cartón, asistente o teléfono. */
   const [registeredSearch, setRegisteredSearch] = useState("");
-  /** Registros que llegaron por Realtime desde la última carga: se suman
-      al conteo sin disparar un refetch por cada INSERT de la ráfaga. */
-  const [reportedDelta, setReportedDelta] = useState(0);
-
-  const supabase = createClient();
-
-  // Function to refresh data from server
-  const refreshData = async () => {
-    console.log("Realtime update detected, refreshing dashboard data...");
-    const newData = await dashApi<DashboardData>("data");
-    if (newData.success) {
-      setData(newData);
-      // El conteo fresco ya incluye los INSERTs recibidos: reset del delta
-      setReportedDelta(0);
-    }
-    loadCardTypeSummary();
-    loadCardPriceSummary();
-    loadAssignmentByLevel();
-  };
-
-  /** Debounce: la ráfaga realtime agrupa refrescos en uno cada ~1s. */
-  const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const scheduleRefresh = () => {
-    if (refreshTimer.current) clearTimeout(refreshTimer.current);
-    refreshTimer.current = setTimeout(refreshData, 1000);
-  };
-
   const loadCardTypeSummary = async () => {
     const res = await dashApi<DashApiResponse<CardTypeSummary[]>>("card-type-summary");
     if (res.success && res.data) setCardTypeSummary(res.data);
@@ -242,12 +215,23 @@ export default function RealtimeDashboardWrapper({
     if (res.success && res.data) setCountries(res.data);
   };
 
-  useEffect(() => {
+  /** Recarga los tres resúmenes (también tras cada refresco realtime). */
+  const loadSummaries = () => {
     loadCardTypeSummary();
     loadCardPriceSummary();
     loadAssignmentByLevel();
+  };
+
+  useEffect(() => {
+    loadSummaries();
     loadCountries();
   }, []);
+
+  const { reportedDelta } = useDashboardRealtime({
+    companyId: data.companyId,
+    setData,
+    onRefreshed: loadSummaries,
+  });
 
   const handleDateDrillDown = async (date: string) => {
     setSelectedDate(date);
@@ -597,91 +581,6 @@ export default function RealtimeDashboardWrapper({
       setIsQuickCardDetailOpen(true);
     }
   };
-
-  useEffect(() => {
-    // Consolidated realtime channel for the dashboard
-    const channel = supabase.channel(
-      `realtime_dashboard_${data.companyId || "global"}`,
-    );
-
-    // 1. Subscribe to changes in invoices table (filtered by company)
-    channel.on(
-      "postgres_changes",
-      {
-        event: "*",
-        schema: "public",
-        table: "invoices",
-        filter: data.companyId ? `company_id=eq.${data.companyId}` : undefined,
-      },
-      () => scheduleRefresh(),
-    );
-
-    // 2. Subscribe to changes in site_content table (global)
-    channel.on(
-      "postgres_changes",
-      {
-        event: "*",
-        schema: "public",
-        table: "site_content",
-      },
-      () => scheduleRefresh(),
-    );
-
-    // 3. Subscribe to changes in customer_phone_number table (filtered by company)
-    channel.on(
-      "postgres_changes",
-      {
-        event: "*",
-        schema: "public",
-        table: "customer_phone_number",
-        filter: data.companyId ? `company_id=eq.${data.companyId}` : undefined,
-      },
-      () => scheduleRefresh(),
-    );
-
-    // 4. Subscribe to changes in events table (filtered by company)
-    channel.on(
-      "postgres_changes",
-      {
-        event: "*",
-        schema: "public",
-        table: "events",
-        filter: data.companyId ? `company_id=eq.${data.companyId}` : undefined,
-      },
-      () => scheduleRefresh(),
-    );
-
-    // 5. Subscribe to changes in contact_submissions table (global)
-    channel.on(
-      "postgres_changes",
-      {
-        event: "INSERT",
-        schema: "public",
-        table: "contact_submissions",
-      },
-      () => scheduleRefresh(),
-    );
-
-    // 6. Registros de /registro (Participantes): el INSERT solo mueve el
-    // contador — durante la ráfaga del evento no conviene un refetch
-    // completo del dashboard por cada cartón registrado.
-    channel.on(
-      "postgres_changes",
-      {
-        event: "INSERT",
-        schema: "public",
-        table: "wheels_presents_cards",
-        filter: data.companyId ? `company_id=eq.${data.companyId}` : undefined,
-      },
-      () => setReportedDelta((d) => d + 1),
-    );
-
-    channel.subscribe();
-
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, [data.companyId]);
 
   const stats = [
     {
