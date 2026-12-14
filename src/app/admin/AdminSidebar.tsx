@@ -16,6 +16,8 @@ import {
   BookOpen,
   Image as ImageIcon,
   ShoppingBag,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from "lucide-react";
 import { useUser } from "@/providers/UserProvider";
 import { signOut } from "../auth/actions";
@@ -32,17 +34,25 @@ interface NavLink {
 
 interface AdminSidebarProps {
   companyName: string;
+  /** Estado inicial del menú de escritorio, leído de la cookie en el servidor. */
+  initialCollapsed?: boolean;
 }
+
+/** Nombre de la cookie que recuerda si el menú de escritorio está reducido. */
+const SIDEBAR_COOKIE = "admin_sidebar_collapsed";
 
 /** Renderiza un enlace del sidebar solo si el usuario tiene canView sobre la opción. */
 function SidebarNavLink({
   link,
   pathname,
   mobile = false,
+  collapsed = false,
 }: {
   link: NavLink;
   pathname: string;
   mobile?: boolean;
+  /** Solo escritorio: muestra únicamente el ícono (el texto queda para lectores de pantalla). */
+  collapsed?: boolean;
 }) {
   const { canView, isSuperAdmin, hasSnapshot } = usePermission(link.optionCode ?? "_none_");
 
@@ -74,14 +84,17 @@ function SidebarNavLink({
     <Link
       href={link.href}
       target={link.external ? "_blank" : undefined}
-      className={`flex items-center gap-4 px-4 py-3 rounded-xl transition-all duration-200 text-lg font-bold outline-none focus-visible:ring-2 focus-visible:ring-larioja-azul ${
+      title={collapsed ? link.label : undefined}
+      className={`flex items-center gap-4 py-3 rounded-xl transition-all duration-200 text-lg font-bold outline-none focus-visible:ring-2 focus-visible:ring-larioja-azul ${
+        collapsed ? "justify-center" : "px-4"
+      } ${
         isActive
           ? "bg-larioja-azul text-white dark:bg-slate-800 dark:text-white shadow-lg shadow-larioja-azul/20"
           : "text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-slate-900"
       }`}
     >
       <link.icon size={22} />
-      <span>{link.label}</span>
+      <span className={collapsed ? "sr-only" : "whitespace-nowrap"}>{link.label}</span>
     </Link>
   );
 }
@@ -89,8 +102,9 @@ function SidebarNavLink({
 /**
  * Client component for the Admin Sidebar with mobile support.
  */
-export function AdminSidebar({ companyName }: AdminSidebarProps) {
+export function AdminSidebar({ companyName, initialCollapsed = false }: AdminSidebarProps) {
   const [isOpen, setIsOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(initialCollapsed);
   const { userProfile } = useUser();
   const pathname = usePathname();
 
@@ -112,6 +126,16 @@ export function AdminSidebar({ companyName }: AdminSidebarProps) {
       document.body.style.overflow = "unset";
     };
   }, [isOpen]);
+
+  /** Alterna el menú de escritorio y guarda la preferencia en una cookie (1 año). */
+  const toggleCollapsed = () => {
+    const next = !collapsed;
+    setCollapsed(next);
+    document.cookie = `${SIDEBAR_COOKIE}=${next ? "1" : "0"}; path=/; max-age=31536000; SameSite=Lax`;
+  };
+
+  const toggleLabel = collapsed ? "Mostrar menú" : "Ocultar menú";
+  const ToggleIcon = collapsed ? PanelLeftOpen : PanelLeftClose;
 
   const navLinks: NavLink[] = [
     { href: "/admin", label: "Dashboard", icon: LayoutDashboard, optionCode: "DASH_HOME" },
@@ -148,31 +172,54 @@ export function AdminSidebar({ companyName }: AdminSidebarProps) {
       </button>
 
       {/* Desktop Sidebar (Permanent) */}
-      <aside className="hidden md:flex flex-col w-64 bg-white dark:bg-black border-r border-gray-200 dark:border-gray-800 transition-colors">
-        <div className="p-6">
-          <Link
-            href="/admin"
-            className="flex items-center gap-2 focus-visible:ring-2 focus-visible:ring-larioja-azul rounded-lg outline-none"
+      <aside
+        className={`hidden md:flex flex-col shrink-0 overflow-hidden bg-white dark:bg-black border-r border-gray-200 dark:border-gray-800 transition-[width] duration-200 motion-reduce:transition-none ${
+          collapsed ? "w-20" : "w-64"
+        }`}
+      >
+        <div
+          className={`flex items-center py-6 ${
+            collapsed ? "flex-col gap-3 px-4" : "justify-between gap-2 px-4"
+          }`}
+        >
+          {!collapsed && (
+            <Link
+              href="/admin"
+              className="flex items-center gap-2 min-w-0 focus-visible:ring-2 focus-visible:ring-larioja-azul rounded-lg outline-none"
+            >
+              <span className="text-2xl font-black leading-tight text-larioja-azul dark:text-white uppercase tracking-tight">
+                La Rioja Admin
+              </span>
+            </Link>
+          )}
+          <button
+            type="button"
+            onClick={toggleCollapsed}
+            aria-label={toggleLabel}
+            aria-expanded={!collapsed}
+            title={toggleLabel}
+            className="shrink-0 p-2 rounded-lg text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-slate-900 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-larioja-azul"
           >
-            <span className="text-2xl font-black text-larioja-azul dark:text-white uppercase tracking-tight">
-              La Rioja Admin
-            </span>
-          </Link>
+            <ToggleIcon size={22} />
+          </button>
         </div>
 
         <nav className="flex-1 px-4 space-y-3">
           {navLinks.map((link) => (
-            <SidebarNavLink key={link.href} link={link} pathname={pathname} />
+            <SidebarNavLink key={link.href} link={link} pathname={pathname} collapsed={collapsed} />
           ))}
 
           <div className="pt-8 border-t border-gray-100 dark:border-gray-800 mt-6">
             <form action={signOut}>
               <button
                 type="submit"
-                className="flex items-center gap-4 px-4 py-3 w-full text-red-600 hover:bg-red-50 dark:hover:bg-red-950/20 rounded-xl transition-all duration-200 text-lg font-bold outline-none focus-visible:ring-2 focus-visible:ring-red-500"
+                title={collapsed ? "Cerrar Sesión" : undefined}
+                className={`flex items-center gap-4 py-3 w-full text-red-600 hover:bg-red-50 dark:hover:bg-red-950/20 rounded-xl transition-all duration-200 text-lg font-bold outline-none focus-visible:ring-2 focus-visible:ring-red-500 ${
+                  collapsed ? "justify-center" : "px-4"
+                }`}
               >
                 <LogOut size={24} />
-                <span>Cerrar Sesión</span>
+                <span className={collapsed ? "sr-only" : "whitespace-nowrap"}>Cerrar Sesión</span>
               </button>
             </form>
           </div>

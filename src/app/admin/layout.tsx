@@ -31,6 +31,8 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   }
   const selectedCompanyName = cookieStore.get("selected_company_name")?.value || "Empresa";
 
+  const sidebarCollapsed = cookieStore.get("admin_sidebar_collapsed")?.value === "1";
+
   // Cargar snapshot de permisos para el PermissionProvider del cliente.
   // getSessionAuthz siempre resuelve (nunca rechaza); retorna null si el hook
   // no está activo o el RPC falla — el provider opera sin snapshot.
@@ -51,7 +53,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
         userId={authzSession?.userId ?? null}
       >
         <div className="flex h-screen bg-gray-50 dark:bg-black transition-colors">
-          <AdminSidebar companyName={selectedCompanyName} />
+          <AdminSidebar companyName={selectedCompanyName} initialCollapsed={sidebarCollapsed} />
 
           {/* Main Content */}
           <div className="flex-1 flex flex-col overflow-hidden">
