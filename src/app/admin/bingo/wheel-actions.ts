@@ -3,11 +3,11 @@
 import { createClient, createAdminClient } from "@/lib/supabase/server";
 import { revalidatePath } from "next/cache";
 import { withRole, withCompanyAccess } from "@/lib/auth/guards";
-import { randomInt, createHash } from "node:crypto";
+import { randomInt } from "node:crypto";
 import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Tables } from "@/types/database";
-import { generateKioskKey, hashKioskKey, requireWheelSalt, WheelSaltMissingError } from "@/lib/kiosk-key";
+import { generateKioskKey, hashKioskKey } from "@/lib/kiosk-key";
 
 /**
  * Server actions del módulo Ruleta La Rioja.
@@ -629,139 +629,6 @@ export async function getPublicWheelData(wheelId: number) {
   void _kioskKeyHash;
   return { data: { config: publicConfig, segments, spinsCount: awardedPrizesCount ?? 0 } };
 }
-
-/**
- * Gira la ruleta: selecciona el ganador en el servidor (randomInt criptográfico),
- * lo registra en wheel_spins y descuenta stock en modo Premios.
- * Solo opera sobre ruletas publicadas.
- */
-export async function spinWheel(wheelId: number) {
-  const supabase = createAdminClient();
-
-  const { data: cfg, error } = await supabase
-    .from("wheel_configs")
-    .select("*")
-    .eq("id", wheelId)
-    .eq("published", true)
-    .single();
-
-  if (error || !cfg) return { error: "La ruleta no está disponible." };
-
-  const prizesNumber = cfg.prizes_number ?? 0;
-  const { count: awardedPrizesCount } = await supabase
-    .from("wheel_spins")
-    .select("id", { count: "exact", head: true })
-    .eq("wheel_id", wheelId)
-    .not("prize_label", "is", null);
-
-  if (prizesNumber > 0 && (awardedPrizesCount ?? 0) >= prizesNumber) {
-    return { error: `La ruleta ya completó los ${prizesNumber} premios configurados.` };
-  }
-
-  const segments = await buildSegments(supabase, cfg);
-  if (segments.length === 0) {
-    return { error: "La ruleta no tiene segmentos disponibles." };
-  }
-
-  // En Premios, si solo quedan segmentos sin derecho a premio el
-  // sorteo terminó aunque no se haya alcanzado prizes_number.
-  if (cfg.mode === "Premios" && segments.every((s) => s.isPrize === false)) {
-    return {
-      error: "Sorteo finalizado — ya no quedan premios en la ruleta.",
-      finished: true,
-    };
-  }
-
-  let winnerIndex = 0;
-  if (cfg.mode === "Premios") {
-    // Algoritmo de Suma Acumulada para probabilidad ponderada por stock.
-    const weights = segments.map((s) =>
-      s.isPrize === false ? 1 : (s.quantity || 0),
-    );
-    const totalWeight = weights.reduce((a, b) => a + b, 0);
-
-    if (totalWeight > 0) {
-      let randomWeight = randomInt(0, totalWeight);
-      for (let i = 0; i < weights.length; i++) {
-        if (randomWeight < weights[i]) {
-          winnerIndex = i;
-          break;
-        }
-        randomWeight -= weights[i];
-      }
-    } else {
-      winnerIndex = randomInt(0, segments.length);
-    }
-  } else {
-    winnerIndex = randomInt(0, segments.length);
-  }
-
-  const winner = segments[winnerIndex];
-  const spunAt = new Date().toISOString();
-
-  // Determinar si el giro otorga un premio real. 
-  // En modo Premios, depende de la bandera is_prize del segmento.
-  // En otros modos (Cartones/Participantes), cada giro es un ganador.
-  const isPrize = cfg.mode !== "Premios" || winner.isPrize !== false;
-  const prizeLabel = isPrize ? winner.label : null;
-
-  // Generar Hash de Verificación para auditoría reforzada (integridad).
-  let salt: string;
-  try {
-    salt = requireWheelSalt();
-  } catch (err) {
-    if (err instanceof WheelSaltMissingError) return { error: err.message };
-    throw err;
-  }
-  const hashData = `${cfg.id}|${winner.itemId}|${winner.label}|${winner.cardNumber}|${spunAt}|${salt}`;
-  const verificationHash = createHash("sha256").update(hashData).digest("hex");
-
-  // Auditoría primero: si el trigger de prizes_number rechaza un giro
-  // concurrente, el stock del premio no se descuenta por error.
-  const { error: auditError } = await supabase.from("wheel_spins").insert({
-    wheel_id: cfg.id,
-    company_id: cfg.company_id,
-    event_id: cfg.event_id,
-    mode: cfg.mode,
-    wheel_name: cfg.wheel_name,
-    item_id: winner.itemId,
-    winner_label: winner.label,
-    card_number: winner.cardNumber ?? null,
-    prize_label: prizeLabel,
-    spun_by: null, // giro público
-    spun_at: spunAt,
-    verification_hash: verificationHash,
-  });
-
-  if (auditError) return { error: auditError.message };
-
-  // Descuenta stock en modo Premios (los segmentos sin premio no tienen stock)
-  if (cfg.mode === "Premios" && winner.itemId && winner.isPrize !== false) {
-    const { data: item } = await supabase
-      .from("wheel_items")
-      .select("quantity")
-      .eq("id", winner.itemId)
-      .single();
-
-    if (item && item.quantity > 0) {
-      await supabase
-        .from("wheel_items")
-        .update({ quantity: item.quantity - 1 })
-        .eq("id", winner.itemId);
-    }
-  }
-
-  return {
-    success: true,
-    winnerIndex,
-    winnerLabel: winner.label,
-    cardNumber: winner.cardNumber ?? null,
-    segments, // Enviamos los segmentos usados para sincronizar al cliente
-    spinsCount: isPrize ? (awardedPrizesCount ?? 0) + 1 : (awardedPrizesCount ?? 0),
-    prizesNumber,
-  };
-}
-
 // ============================================================================
 // TÓMBOLA — wheel_participating_cards (modos Cartones y Participantes)
 // La gestión admin (listar/cargar/quitar cartones) vive en

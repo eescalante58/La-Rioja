@@ -120,7 +120,7 @@ function segmentPath(index: number, total: number) {
 /**
  * Ruleta de sorteo proyectable.
  *
- * El ganador se decide en el servidor (`spinWheel` registra el resultado en
+ * El ganador se decide en el servidor (`POST /api/wheel/spin` registra el resultado en
  * wheel_spins); el cliente solo anima la rueda hasta el índice devuelto,
  * por lo que el sorteo no es manipulable desde el navegador.
  *
