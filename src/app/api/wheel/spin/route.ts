@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/server";
 import { randomInt, createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { authorizeKiosk, requireWheelSalt, WheelSaltMissingError } from "@/lib/kiosk-key";
 
 /**
  * Interface for wheel segments.
@@ -95,6 +96,14 @@ export async function POST(request: NextRequest) {
     if (error || !cfg) {
       return NextResponse.json({ success: false, error: "La ruleta no está disponible o no está publicada." }, { status: 404 });
     }
+
+    // Clave de kiosko (o sesión de administrador) antes de tocar nada.
+    const denied = await authorizeKiosk(request, cfg);
+    if (denied) return denied;
+
+    // WHEEL_SALT se exige antes de girar: así un fallo de configuración
+    // no deja stock descontado sin auditoría.
+    const salt = requireWheelSalt();
 
     const prizesNumber = cfg.prizes_number ?? 0;
     const { count: awardedPrizesCount } = await supabase
@@ -220,7 +229,6 @@ export async function POST(request: NextRequest) {
 
     // Generar Hash de Verificación para auditoría reforzada (integridad).
     // El hash incluye datos del giro y un salt secreto para evitar falsificaciones.
-    const salt = process.env.WHEEL_SALT || "larioja-secret-salt-2026";
     const hashData = `${cfg.id}|${winner.itemId}|${winner.label}|${winner.cardNumber}|${spunAt}|${salt}`;
     const verificationHash = createHash("sha256").update(hashData).digest("hex");
 
@@ -280,6 +288,10 @@ export async function POST(request: NextRequest) {
       prizesNumber,
     });
   } catch (err: unknown) {
+    if (err instanceof WheelSaltMissingError) {
+      console.error(err.message);
+      return NextResponse.json({ success: false, error: err.message, code: "WHEEL_SALT_MISSING" }, { status: 500 });
+    }
     console.error("Error spinning wheel in API:", err);
     return NextResponse.json({ success: false, error: "Internal Server Error" }, { status: 500 });
   }

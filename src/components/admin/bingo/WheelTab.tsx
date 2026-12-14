@@ -27,6 +27,9 @@ import {
   Eye,
   EyeOff,
   History,
+  KeyRound,
+  Copy,
+  Check,
   Monitor,
   RefreshCw,
   ShieldCheck,
@@ -74,6 +77,9 @@ export default function WheelTab({ events, defaultEvent }: WheelTabProps) {
   const [itemsWheel, setItemsWheel] = useState<Wheel | null>(null);
   const [isItemsOpen, setIsItemsOpen] = useState(false);
   const [historyWheel, setHistoryWheel] = useState<WheelHistoryTarget | null>(null);
+  /** Clave de kiosko recién generada; se muestra una sola vez y no se persiste. */
+  const [revealedKey, setRevealedKey] = useState<{ wheelName: string; key: string } | null>(null);
+  const [keyCopied, setKeyCopied] = useState(false);
   const [spins, setSpins] = useState<WheelSpin[]>([]);
   /** Error de la última carga del historial (null = sin error). */
   const [spinsError, setSpinsError] = useState<string | null>(null);
@@ -266,14 +272,49 @@ export default function WheelTab({ events, defaultEvent }: WheelTabProps) {
   }, [defaultEvent]);
 
   const handleTogglePublish = async (wheel: Wheel) => {
-    const result = await callAction<{ success?: boolean; error?: string }>(
+    const result = await callAction<{ success?: boolean; error?: string; kioskKey?: string | null }>(
       "bingo.toggleWheelPublished",
       [wheel.company_id, wheel.id, !wheel.published],
     );
     if (result?.success) {
+      if (result.kioskKey) {
+        setKeyCopied(false);
+        setRevealedKey({ wheelName: wheel.wheel_name, key: result.kioskKey });
+      }
       if (selectedEvent) loadWheels(selectedEvent);
     } else if (!redirectIfSessionExpired(result)) {
       alert("Error: " + (result?.error || "No se pudo cambiar la publicación."));
+    }
+  };
+
+  /** Genera una clave de kiosko nueva; la anterior deja de funcionar al instante. */
+  const handleRegenerateKey = async (wheel: Wheel) => {
+    if (
+      !confirm(
+        `¿Generar una clave nueva para "${wheel.wheel_name}"?\n\nLa clave actual dejará de funcionar de inmediato: las estaciones (/ruleta, /tombola, /tombola/monitor) volverán a pedirla.`,
+      )
+    )
+      return;
+    const result = await callAction<{ success?: boolean; error?: string; kioskKey?: string }>(
+      "bingo.regenerateWheelKioskKey",
+      [wheel.company_id, wheel.id],
+    );
+    if (result?.success && result.kioskKey) {
+      setKeyCopied(false);
+      setRevealedKey({ wheelName: wheel.wheel_name, key: result.kioskKey });
+      if (selectedEvent) loadWheels(selectedEvent);
+    } else if (!redirectIfSessionExpired(result)) {
+      alert("Error: " + (result?.error || "No se pudo generar la clave."));
+    }
+  };
+
+  const handleCopyKey = async () => {
+    if (!revealedKey) return;
+    try {
+      await navigator.clipboard.writeText(revealedKey.key);
+      setKeyCopied(true);
+    } catch {
+      alert("No se pudo copiar automáticamente. Selecciona la clave y cópiala a mano.");
     }
   };
 
@@ -575,6 +616,11 @@ export default function WheelTab({ events, defaultEvent }: WheelTabProps) {
                         Publicada
                       </Badge>
                     )}
+                    {wheel.published && wheel.has_kiosk_key === false && (
+                      <Badge color="red" size="xs" tooltip="Publicada sin clave de kiosko: las estaciones no podrán girar. Genera una clave nueva.">
+                        Sin clave de kiosko
+                      </Badge>
+                    )}
                   </div>
                 </div>
 
@@ -616,6 +662,17 @@ export default function WheelTab({ events, defaultEvent }: WheelTabProps) {
                   >
                     {wheel.published ? "Ocultar" : "Publicar"}
                   </Button>
+                  {wheel.published && (
+                    <Button
+                      size="xs"
+                      variant="secondary"
+                      icon={KeyRound}
+                      tooltip="Genera una clave de kiosko nueva (invalida la actual)"
+                      onClick={() => handleRegenerateKey(wheel)}
+                    >
+                      Nueva clave
+                    </Button>
+                  )}
                   {wheel.mode !== "Premios" && (
                     <Button
                       size="xs"
@@ -668,6 +725,44 @@ export default function WheelTab({ events, defaultEvent }: WheelTabProps) {
         eventId={selectedEvent?.event_id}
         onSuccess={() => selectedEvent && loadWheels(selectedEvent)}
       />
+
+      {/* Clave de kiosko: se muestra una sola vez */}
+      <Dialog open={!!revealedKey} onClose={() => {}} static={true}>
+        <div className="fixed inset-0 bg-gray-500/30 dark:bg-black/50 backdrop-blur-sm z-[70]" />
+        <div className="fixed inset-0 z-[70] flex items-center justify-center p-4">
+          <DialogPanel className="max-w-md w-full bg-white dark:bg-gray-900 p-6 rounded-2xl shadow-xl border border-gray-200 dark:border-gray-800">
+            <div className="flex items-center gap-2 mb-2">
+              <KeyRound size={20} className="text-larioja-azul dark:text-larioja-amarillo" />
+              <Title>Clave de kiosko</Title>
+            </div>
+            <Text className="mb-1">
+              Sorteo: <strong>{revealedKey?.wheelName}</strong>
+            </Text>
+            <Text className="mb-4">
+              Cópiala ahora: <strong>solo se muestra esta vez</strong> y no se
+              puede volver a consultar (en la base solo se guarda un hash).
+              Si la pierdes, usa «Nueva clave». Escríbela una vez en cada
+              estación (/ruleta, /tombola, /tombola/monitor).
+            </Text>
+            <div
+              className="select-all rounded-lg border border-gray-300 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 px-4 py-3 text-center font-mono text-xl font-bold tracking-widest text-gray-900 dark:text-gray-100"
+              data-testid="kiosk-key-value"
+            >
+              {revealedKey?.key}
+            </div>
+            <div className="mt-5 flex justify-end gap-2">
+              <Button
+                variant="secondary"
+                icon={keyCopied ? Check : Copy}
+                onClick={handleCopyKey}
+              >
+                {keyCopied ? "Copiada" : "Copiar"}
+              </Button>
+              <Button onClick={() => setRevealedKey(null)}>Ya la guardé</Button>
+            </div>
+          </DialogPanel>
+        </div>
+      </Dialog>
 
       {/* Historial de giros */}
       <Dialog

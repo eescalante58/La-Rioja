@@ -10,6 +10,14 @@ import {
   ClipboardList,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import KioskKeyPrompt from "@/components/kiosk/KioskKeyPrompt";
+import {
+  clearKioskKey,
+  getStoredKioskKey,
+  isKioskAuthError,
+  kioskHeaders,
+  storeKioskKey,
+} from "@/lib/kiosk-key-client";
 
 interface WheelSummary {
   id: number;
@@ -94,6 +102,8 @@ export default function TombolaMonitor({
       volver a consultar COUNT(*) a la BD durante la ráfaga. */
   const [registeredCount, setRegisteredCount] = useState(0);
   const [loadError, setLoadError] = useState(false);
+  /** Diálogo de clave de kiosko (se pide una vez y se guarda en el navegador). */
+  const [kioskPrompt, setKioskPrompt] = useState<{ error?: string } | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
@@ -117,11 +127,22 @@ export default function TombolaMonitor({
    */
   const loadState = useCallback(async () => {
     if (!selectedWheel) return;
+    // /api/tombola/winners entrega datos personales: exige la clave de kiosko.
+    if (!getStoredKioskKey(selectedWheel.id)) {
+      setKioskPrompt({});
+      return;
+    }
     try {
       const res = await fetch(`/api/tombola/winners?id=${selectedWheel.id}`, {
         cache: "no-store",
+        headers: kioskHeaders(selectedWheel.id),
       });
       const json = await res.json();
+      if (isKioskAuthError(json)) {
+        clearKioskKey(selectedWheel.id);
+        setKioskPrompt({ error: json.error });
+        return;
+      }
       if (json?.success) {
         setTombConfig(json.config);
         setParticipants(json.participants);
@@ -262,7 +283,10 @@ export default function TombolaMonitor({
     try {
       const res = await fetch("/api/tombola/winners", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...kioskHeaders(selectedWheel.id),
+        },
         body: JSON.stringify({
           wheelId: selectedWheel.id,
           cardNumber: parseInt(formCard),
@@ -286,6 +310,10 @@ export default function TombolaMonitor({
         setFormObservation("");
         await loadState();
       } else {
+        if (isKioskAuthError(json)) {
+          clearKioskKey(selectedWheel.id);
+          setKioskPrompt({ error: json.error });
+        }
         setFormMsg({
           ok: false,
           text: json?.error || "No se pudo registrar el ganador.",
@@ -328,6 +356,18 @@ export default function TombolaMonitor({
 
   return (
     <div className="w-full max-w-4xl mx-auto flex flex-col gap-6">
+      {kioskPrompt && selectedWheel && (
+        <KioskKeyPrompt
+          wheelName={selectedWheel.wheel_name}
+          error={kioskPrompt.error}
+          onSubmit={(key) => {
+            storeKioskKey(selectedWheel.id, key);
+            setKioskPrompt(null);
+            void loadState();
+          }}
+          onCancel={() => setKioskPrompt(null)}
+        />
+      )}
       {/* Encabezado del monitor */}
       <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
         <div className="flex items-center gap-4">

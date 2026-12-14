@@ -4,6 +4,14 @@ import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { Dices, Trophy, RotateCw, Maximize, Minimize, Volume2, VolumeX, RotateCcw } from "lucide-react";
 import confetti from "canvas-confetti";
 import { callAction } from "@/lib/action-client";
+import KioskKeyPrompt from "@/components/kiosk/KioskKeyPrompt";
+import {
+  clearKioskKey,
+  getStoredKioskKey,
+  isKioskAuthError,
+  kioskHeaders,
+  storeKioskKey,
+} from "@/lib/kiosk-key-client";
 
 interface Segment {
   itemId: number | null;
@@ -112,7 +120,7 @@ function segmentPath(index: number, total: number) {
 /**
  * Ruleta de sorteo proyectable.
  *
- * El ganador se decide en el servidor (`spinWheel` registra el resultado en
+ * El ganador se decide en el servidor (`POST /api/wheel/spin` registra el resultado en
  * wheel_spins); el cliente solo anima la rueda hasta el índice devuelto,
  * por lo que el sorteo no es manipulable desde el navegador.
  *
@@ -122,6 +130,8 @@ export default function WheelOfFortune({ wheels }: { wheels: WheelSummary[] }) {
   const [selectedWheel, setSelectedWheel] = useState<WheelSummary | null>(
     wheels.length === 1 ? wheels[0] : null,
   );
+  /** Diálogo de clave de kiosko (se pide una vez y se guarda en el navegador). */
+  const [kioskPrompt, setKioskPrompt] = useState<{ error?: string } | null>(null);
   const [segments, setSegments] = useState<Segment[]>([]);
   const [wheelConfig, setWheelConfig] = useState<WheelConfig | null>(null);
   const [spinsCount, setSpinsCount] = useState(0);
@@ -311,6 +321,13 @@ export default function WheelOfFortune({ wheels }: { wheels: WheelSummary[] }) {
     const currentSegments = segmentsRef.current;
     if (spinning || !selectedWheel || currentSegments.length === 0 || prizeLimitReached) return;
 
+    // Sin clave de kiosko guardada: pedirla antes de arrancar la animación.
+    if (!getStoredKioskKey(selectedWheel.id)) {
+      setAutoRunning(false);
+      setKioskPrompt({});
+      return;
+    }
+
     setWinner(null);
     setWinnerData(null);
     setSpinning(true);
@@ -331,10 +348,22 @@ export default function WheelOfFortune({ wheels }: { wheels: WheelSummary[] }) {
 
     try {
       // 2. Ultra-fast API call (Route Handler)
-      const res = await fetch(`/api/wheel/spin?id=${selectedWheel.id}`, { method: 'POST' });
+      const res = await fetch(`/api/wheel/spin?id=${selectedWheel.id}`, {
+        method: 'POST',
+        headers: kioskHeaders(selectedWheel.id),
+      });
       const result = await res.json();
 
       if (!result?.success) {
+        if (isKioskAuthError(result)) {
+          // Clave rechazada (o cambiada): se olvida y se pide de nuevo.
+          clearKioskKey(selectedWheel.id);
+          setSpinning(false);
+          setAutoRunning(false);
+          if (suspenseAudio.current) suspenseAudio.current.pause();
+          setKioskPrompt({ error: result.error });
+          return;
+        }
         if (result?.finished) {
           setSpinsCount(result.spinsCount ?? prizesNumber);
           setSpinning(false);
@@ -532,6 +561,17 @@ export default function WheelOfFortune({ wheels }: { wheels: WheelSummary[] }) {
 
   return (
     <div className="flex flex-col items-center gap-4 relative w-full max-w-[1600px] mx-auto px-4">
+      {kioskPrompt && selectedWheel && (
+        <KioskKeyPrompt
+          wheelName={selectedWheel.wheel_name}
+          error={kioskPrompt.error}
+          onSubmit={(key) => {
+            storeKioskKey(selectedWheel.id, key);
+            setKioskPrompt(null);
+          }}
+          onCancel={() => setKioskPrompt(null)}
+        />
+      )}
       {/* Styles for animations */}
       <style jsx global>{`
         @keyframes pointer-hit {

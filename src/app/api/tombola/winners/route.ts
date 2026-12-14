@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/server";
+import { authorizeKiosk } from "@/lib/kiosk-key";
 
 /**
  * /api/tombola/winners — datos de ganadores para el monitor del staff.
@@ -12,8 +13,11 @@ import { createAdminClient } from "@/lib/supabase/server";
  *                        → registra/actualiza los datos del ganador.
  *                          Valida que el cartón sea ganador del sorteo.
  *
- * Es público porque /tombola/monitor se proyecta sin login. Sin caché:
- * el staff necesita el dato exacto en vivo (Realtime dispara el refetch).
+ * Entrega nombre, documento y teléfono de los ganadores, por eso exige la
+ * clave de kiosko del sorteo (header x-kiosk-key) o una sesión de
+ * administrador activa. /tombola/monitor se opera sin login pero con clave.
+ * Sin caché: el staff necesita el dato exacto en vivo (Realtime dispara el
+ * refetch).
  */
 
 const DOCUMENT_TYPES = [
@@ -89,6 +93,9 @@ export async function GET(request: NextRequest) {
         { status: 404 },
       );
     }
+
+    const denied = await authorizeKiosk(request, cfg);
+    if (denied) return denied;
 
     const { data: evt } = await supabase
       .from("events")
@@ -221,7 +228,7 @@ export async function POST(request: NextRequest) {
   try {
     const { data: cfg, error } = await supabase
       .from("wheel_configs")
-      .select("id, mode")
+      .select("*")
       .eq("id", wheelId)
       .eq("published", true)
       .single();
@@ -232,6 +239,9 @@ export async function POST(request: NextRequest) {
         { status: 404 },
       );
     }
+
+    const denied = await authorizeKiosk(request, cfg);
+    if (denied) return denied;
 
     const table =
       cfg.mode === "Participantes"

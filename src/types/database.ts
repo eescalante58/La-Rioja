@@ -1339,6 +1339,7 @@ export type Database = {
           event_id: string
           id: number
           is_automatic_rotation: boolean
+          kiosk_key_hash: string | null
           mode: string
           prizes_number: number
           published: boolean
@@ -1354,6 +1355,7 @@ export type Database = {
           event_id: string
           id?: never
           is_automatic_rotation?: boolean
+          kiosk_key_hash?: string | null
           mode: string
           prizes_number?: number
           published?: boolean
@@ -1369,6 +1371,7 @@ export type Database = {
           event_id?: string
           id?: never
           is_automatic_rotation?: boolean
+          kiosk_key_hash?: string | null
           mode?: string
           prizes_number?: number
           published?: boolean

@@ -37,6 +37,8 @@ export interface Wheel {
   mode: string;
   wheel_name: string;
   published: boolean;
+  /** true = el sorteo tiene clave de kiosko (el hash nunca llega al cliente). */
+  has_kiosk_key?: boolean;
   /** Duración del giro de la tómbola en segundos (0 en modo Premios). */
   time_rotation: number;
   /** true = la pantalla pública agenda los giros sin intervención manual. */
