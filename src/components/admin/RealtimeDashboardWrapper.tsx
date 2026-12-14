@@ -63,6 +63,7 @@ import QuickCardDetailModal from "./dashboard/QuickCardDetailModal";
 import StudentCardsModal from "./dashboard/StudentCardsModal";
 import RealizedSalesModal from "./dashboard/RealizedSalesModal";
 import CustomerListModal from "./dashboard/CustomerListModal";
+import RegisteredCardsModal from "./dashboard/RegisteredCardsModal";
 import type {
   CardPriceSummary,
   CardTypeSummary,
@@ -178,9 +179,7 @@ export default function RealtimeDashboardWrapper({
   const [isRealizedOpen, setIsRealizedOpen] = useState(false);
 
   const [isRegisteredOpen, setIsRegisteredOpen] = useState(false);
-  const [registeredCards, setRegisteredCards] = useState<RegisteredCard[]>([]);
-  /** Filtro del modal de reportados: folio, cartón, asistente o teléfono. */
-  const [registeredSearch, setRegisteredSearch] = useState("");
+
   const loadCardTypeSummary = async () => {
     const res = await dashApi<DashApiResponse<CardTypeSummary[]>>("card-type-summary");
     if (res.success && res.data) setCardTypeSummary(res.data);
@@ -277,29 +276,7 @@ export default function RealtimeDashboardWrapper({
   };
 
   /** Drill-down: cartones auto-registrados en /registro (Participantes). */
-  const handleRegisteredDrillDown = async () => {
-    setIsLoadingDrillDown(true);
-    const res = await dashApi<DashApiResponse<RegisteredCard[]>>("registered-cards");
-    if (res.success && res.data) {
-      setRegisteredCards(res.data);
-      setIsRegisteredOpen(true);
-    } else {
-      alert("Error al cargar cartones reportados: " + (res.error || "Sin datos"));
-    }
-    setIsLoadingDrillDown(false);
-  };
-
-  // Con el modal de reportados abierto, los INSERTs en vivo refrescan la
-  // lista con debounce: durante la ráfaga los eventos llegan de a decenas
-  // por segundo y se agrupan en una sola consulta cada ~1.5s.
-  useEffect(() => {
-    if (!isRegisteredOpen || reportedDelta === 0) return;
-    const t = setTimeout(async () => {
-      const res = await dashApi<DashApiResponse<RegisteredCard[]>>("registered-cards");
-      if (res.success && res.data) setRegisteredCards(res.data);
-    }, 1500);
-    return () => clearTimeout(t);
-  }, [reportedDelta, isRegisteredOpen]);
+  const handleRegisteredDrillDown = () => setIsRegisteredOpen(true);
 
   const toggleLevel = (levelName: string) => {
     setExpandedLevels((prev) => {
@@ -312,18 +289,6 @@ export default function RealtimeDashboardWrapper({
       return next;
     });
   };
-
-  /** Reportados filtrados por folio, cartón, asistente o teléfono. */
-  const filteredRegistered = registeredCards.filter((card) => {
-    const q = registeredSearch.trim().toLowerCase();
-    if (!q) return true;
-    return (
-      String(card.id).includes(q) ||
-      String(card.card_number).includes(q) ||
-      (card.player_name || "").toLowerCase().includes(q) ||
-      (card.player_phone_number || "").toLowerCase().includes(q)
-    );
-  });
 
   const toggleCardType = (cardType: string) => {
     setExpandedCardTypes((prev) => {
@@ -1273,118 +1238,12 @@ export default function RealtimeDashboardWrapper({
       )}
 
       {/* Modal: Cartones Reportados (/registro — modo Participantes) */}
-      <Dialog
-        open={isRegisteredOpen}
-        onClose={() => setIsRegisteredOpen(false)}
-        static={true}
-      >
-        <div className="fixed inset-0 bg-black/50 sm:backdrop-blur-sm z-[100]" />
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-2 sm:p-4">
-          <DialogPanel className="max-w-4xl w-full bg-white dark:bg-gray-950 p-4 sm:p-6 rounded-2xl sm:shadow-xl border border-gray-200 dark:border-gray-800 max-h-[90vh] flex flex-col">
-            <div className="flex items-center justify-between mb-6 flex-shrink-0">
-              <div className="flex items-center gap-3">
-                <div className="p-2 bg-violet-50 dark:bg-violet-500/10 rounded-lg text-violet-600 dark:text-violet-400">
-                  <ClipboardList size={24} />
-                </div>
-                <div>
-                  <Title className="dark:text-white uppercase tracking-tight">
-                    Cartones Reportados
-                  </Title>
-                  <Text className="text-xs">
-                    Registros del formulario público /registro
-                  </Text>
-                </div>
-              </div>
-              <Button
-                variant="light"
-                icon={X}
-                onClick={() => setIsRegisteredOpen(false)}
-              />
-            </div>
-
-            {/* Búsqueda: folio, número de cartón, asistente o teléfono */}
-            <div className="relative mb-4 flex-shrink-0">
-              <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                <Search className="h-4 w-4 text-gray-400" />
-              </div>
-              <input
-                type="text"
-                value={registeredSearch}
-                onChange={(e) => setRegisteredSearch(e.target.value)}
-                placeholder="Buscar por folio, cartón, nombre o teléfono…"
-                className="block w-full pl-10 pr-3 py-2 border border-gray-200 dark:border-gray-800 rounded-xl bg-white dark:bg-slate-900 text-sm text-gray-900 dark:text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-larioja-azul"
-              />
-            </div>
-
-            <div className="flex-1 overflow-auto pr-1 custom-scrollbar">
-              <MobileCardTable className="sm:min-w-[640px] md:min-w-full">
-                <Table>
-                  <TableHead>
-                    <TableRow>
-                      <TableHeaderCell>Folio</TableHeaderCell>
-                      <TableHeaderCell>Cartón</TableHeaderCell>
-                      <TableHeaderCell>Asistente</TableHeaderCell>
-                      <TableHeaderCell>Teléfono</TableHeaderCell>
-                      <TableHeaderCell>Tómbola</TableHeaderCell>
-                      <TableHeaderCell>Estado</TableHeaderCell>
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {filteredRegistered.map((card) => (
-                      <TableRow key={card.id}>
-                        <TableCell className="font-mono text-xs text-slate-500 dark:text-slate-400">
-                          #{card.id}
-                        </TableCell>
-                        <TableCell className="font-bold text-larioja-azul dark:text-blue-400">
-                          #{card.card_number}
-                        </TableCell>
-                        <TableCell className="font-medium text-slate-700 dark:text-slate-200 truncate max-w-[200px]">
-                          {card.player_name}
-                        </TableCell>
-                        <TableCell className="whitespace-nowrap">
-                          <div className="flex items-center gap-2 text-slate-500 dark:text-slate-400">
-                            <Smartphone size={14} />
-                            {card.player_phone_number}
-                          </div>
-                        </TableCell>
-                        <TableCell className="text-xs text-slate-500 dark:text-slate-400 truncate max-w-[160px]">
-                          {card.wheel_name}
-                        </TableCell>
-                        <TableCell>
-                          <Badge
-                            size="xs"
-                            color={card.is_winner ? "amber" : "emerald"}
-                          >
-                            {card.is_winner ? "Ganador" : "En juego"}
-                          </Badge>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                    {filteredRegistered.length === 0 && (
-                      <TableRow>
-                        <TableCell colSpan={6} className="text-center italic py-8">
-                          {registeredCards.length === 0
-                            ? "Aún no hay cartones reportados para este evento."
-                            : "Ningún registro coincide con la búsqueda."}
-                        </TableCell>
-                      </TableRow>
-                    )}
-                  </TableBody>
-                </Table>
-              </MobileCardTable>
-            </div>
-
-            <div className="mt-8 flex-shrink-0">
-              <Button
-                onClick={() => setIsRegisteredOpen(false)}
-                className="w-full bg-larioja-azul"
-              >
-                Cerrar
-              </Button>
-            </div>
-          </DialogPanel>
-        </div>
-      </Dialog>
+      {isRegisteredOpen && (
+        <RegisteredCardsModal
+          reportedDelta={reportedDelta}
+          onClose={() => setIsRegisteredOpen(false)}
+        />
+      )}
 
       {/* Informe de cartones asignados no vendidos del evento del dashboard */}
       {data.hasEvent && (
