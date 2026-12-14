@@ -60,6 +60,7 @@ import EventDateSummaryModal from "./dashboard/EventDateSummaryModal";
 import ManagerBreakdownModal from "./dashboard/ManagerBreakdownModal";
 import CustomerInvoicesModal from "./dashboard/CustomerInvoicesModal";
 import QuickCardDetailModal from "./dashboard/QuickCardDetailModal";
+import StudentCardsModal from "./dashboard/StudentCardsModal";
 import type {
   CardPriceSummary,
   CardTypeSummary,
@@ -148,9 +149,8 @@ export default function RealtimeDashboardWrapper({
   const [expandedCardTypes, setExpandedCardTypes] = useState<Set<string>>(
     new Set(),
   );
-  const [isStudentDetailOpen, setIsStudentDetailOpen] = useState(false);
-  const [selectedStudent, setSelectedStudent] = useState<LevelStudent | null>(null);
-  const [studentCards, setStudentCards] = useState<StudentCard[]>([]);
+  /** Alumno abierto en el modal de cartones (null = cerrado). */
+  const [studentModal, setStudentModal] = useState<LevelStudent | null>(null);
   const [isUnsoldReportOpen, setIsUnsoldReportOpen] = useState(false);
 
   const {
@@ -263,18 +263,8 @@ export default function RealtimeDashboardWrapper({
   const handleCustomerInvoices = (customerName: string) =>
     setCustomerModalName(customerName);
 
-  const handleStudentDrillDown = async (student: LevelStudent) => {
-    setIsLoadingDrillDown(true);
-    const res = await dashApi<DashApiResponse<StudentCard[]>>("student-cards", `&studentId=${student.id}`);
-    if (res.success && res.data) {
-      setSelectedStudent(student);
-      setStudentCards(res.data);
-      setIsStudentDetailOpen(true);
-    } else {
-      alert("Error al cargar cartones del alumno: " + (res.error || "Sin datos"));
-    }
-    setIsLoadingDrillDown(false);
-  };
+  const handleStudentDrillDown = (student: LevelStudent) =>
+    setStudentModal(student);
 
   const handleCustomerDrillDown = async () => {
     if (!data.companyId) return;
@@ -1062,84 +1052,12 @@ export default function RealtimeDashboardWrapper({
       )}
 
       {/* Modal: Detalle de Cartones por Alumno */}
-      <Dialog
-        open={isStudentDetailOpen}
-        onClose={() => setIsStudentDetailOpen(false)}
-        static={true}
-      >
-        <div className="fixed inset-0 bg-black/50 sm:backdrop-blur-sm z-[100]" />
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-2 sm:p-4">
-          <DialogPanel className="max-w-5xl w-full bg-gray-100 dark:bg-gray-950 p-4 sm:p-6 rounded-2xl sm:shadow-xl border border-gray-200 dark:border-gray-800">
-            <div className="flex items-center justify-between mb-6">
-              <div className="flex items-center gap-3">
-                <div className="p-2 bg-blue-50 dark:bg-blue-500/10 rounded-lg text-blue-600 dark:text-blue-400">
-                  <Ticket size={24} />
-                </div>
-                <div>
-                  <Title className="dark:text-white">
-                    {selectedStudent?.name}
-                  </Title>
-                  <Text className="text-xs dark:text-slate-400">
-                    ID Alumno: {selectedStudent?.id} — Nivel: {selectedStudent?.level}
-                  </Text>
-                </div>
-              </div>
-              <Button
-                variant="light"
-                icon={X}
-                onClick={() => setIsStudentDetailOpen(false)}
-              />
-            </div>
-
-            <div className="max-h-[75vh] overflow-auto custom-scrollbar">
-              <MobileCardTable className="sm:min-w-[800px] md:min-w-full">
-                <Table>
-                  <TableHead>
-                    <TableRow>
-                      <TableHeaderCell>N° Cartón</TableHeaderCell>
-                      <TableHeaderCell>Tipo</TableHeaderCell>
-                      <TableHeaderCell>Estado</TableHeaderCell>
-                      <TableHeaderCell>N° Factura</TableHeaderCell>
-                      <TableHeaderCell>Jugador</TableHeaderCell>
-                      <TableHeaderCell>Teléfono</TableHeaderCell>
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {studentCards.map((card, idx) => (
-                      <TableRow key={idx}>
-                        <TableCell className="font-bold whitespace-nowrap">
-                          {card.card_number}
-                        </TableCell>
-                        <TableCell className="whitespace-nowrap">{card.card_type}</TableCell>
-                        <TableCell className="whitespace-nowrap">{card.card_status}</TableCell>
-                        <TableCell className="whitespace-nowrap">{card.invoice_number || "—"}</TableCell>
-                        <TableCell className="max-w-[200px] truncate">{card.player_name || "—"}</TableCell>
-                        <TableCell className="whitespace-nowrap">{card.player_phone_number || "—"}</TableCell>
-                      </TableRow>
-                    ))}
-                    {studentCards.length === 0 && (
-                      <TableRow>
-                        <TableCell colSpan={6} className="text-center italic py-8">
-                          No hay cartones asignados a este alumno.
-                        </TableCell>
-                      </TableRow>
-                    )}
-                  </TableBody>
-                </Table>
-              </MobileCardTable>
-            </div>
-
-            <div className="mt-8">
-              <Button
-                onClick={() => setIsStudentDetailOpen(false)}
-                className="w-full bg-larioja-azul"
-              >
-                Cerrar
-              </Button>
-            </div>
-          </DialogPanel>
-        </div>
-      </Dialog>
+      {studentModal && (
+        <StudentCardsModal
+          student={studentModal}
+          onClose={() => setStudentModal(null)}
+        />
+      )}
 
       {/* Modal: Detalle de Ventas Realizadas (Drill down) */}
       <Dialog open={isRealizedOpen} onClose={() => setIsRealizedOpen(false)} static={true}>
