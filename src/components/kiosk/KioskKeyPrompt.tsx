@@ -68,9 +68,9 @@ export default function KioskKeyPrompt({
           spellCheck={false}
           value={value}
           onChange={(e) => setValue(e.target.value)}
-          placeholder="XXXX-XXXX-XXXX-XXXX"
+          placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX"
           aria-label="Clave de kiosko"
-          className="w-full rounded-lg border border-gray-300 px-4 py-3 text-center font-mono text-lg tracking-widest outline-none focus:border-larioja-azul focus:ring-2 focus:ring-larioja-azul/30"
+          className="w-full rounded-lg border border-gray-300 px-4 py-3 text-center font-mono text-base tracking-wider outline-none focus:border-larioja-azul focus:ring-2 focus:ring-larioja-azul/30"
         />
         {error && (
           <p role="alert" className="mt-2 text-sm font-medium text-red-600">

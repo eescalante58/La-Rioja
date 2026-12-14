@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/server";
+import { PUBLIC_WHEEL_CONFIG_COLUMNS } from "@/lib/kiosk-key";
 
 /**
  * GET /api/tombola/state?id=<wheel_id>
@@ -29,7 +30,7 @@ export async function GET(request: NextRequest) {
   try {
     const { data: cfg, error } = await supabase
       .from("wheel_configs")
-      .select("*")
+      .select(PUBLIC_WHEEL_CONFIG_COLUMNS)
       .eq("id", wheelId)
       .eq("published", true)
       .single();

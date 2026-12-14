@@ -7,7 +7,7 @@ import { randomInt } from "node:crypto";
 import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Tables } from "@/types/database";
-import { generateKioskKey, hashKioskKey } from "@/lib/kiosk-key";
+import { generateKioskKey, hashKioskKey, PUBLIC_WHEEL_CONFIG_COLUMNS } from "@/lib/kiosk-key";
 
 /**
  * Server actions del módulo Ruleta La Rioja.
@@ -608,7 +608,7 @@ export async function getPublicWheelData(wheelId: number) {
 
   const { data: cfg, error } = await supabase
     .from("wheel_configs")
-    .select("*")
+    .select(PUBLIC_WHEEL_CONFIG_COLUMNS)
     .eq("id", wheelId)
     .eq("published", true)
     .single();
@@ -624,10 +624,7 @@ export async function getPublicWheelData(wheelId: number) {
     buildSegments(supabase, cfg),
   ]);
 
-  // El hash de la clave de kiosko nunca sale del servidor.
-  const { kiosk_key_hash: _kioskKeyHash, ...publicConfig } = cfg;
-  void _kioskKeyHash;
-  return { data: { config: publicConfig, segments, spinsCount: awardedPrizesCount ?? 0 } };
+  return { data: { config: cfg, segments, spinsCount: awardedPrizesCount ?? 0 } };
 }
 // ============================================================================
 // TÓMBOLA — wheel_participating_cards (modos Cartones y Participantes)
@@ -648,7 +645,7 @@ export async function getPublicTombolaData(wheelId: number) {
 
   const { data: cfg, error } = await supabase
     .from("wheel_configs")
-    .select("*")
+    .select(PUBLIC_WHEEL_CONFIG_COLUMNS)
     .eq("id", wheelId)
     .eq("published", true)
     .single();

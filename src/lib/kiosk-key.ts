@@ -12,20 +12,32 @@ import { checkAdmin } from "@/app/api/bingo/check-admin";
  * SHA-256 de la clave. Una sesión de administrador activa también autoriza.
  */
 
+/**
+ * Columnas de `wheel_configs` que pueden llegar a páginas públicas.
+ * Lista explícita (nunca `select("*")`): excluye `kiosk_key_hash` y
+ * `created_by`. Toda lectura de wheel_configs cuyo resultado se devuelva
+ * a un cliente debe usar esta constante.
+ */
+export const PUBLIC_WHEEL_CONFIG_COLUMNS =
+  "id, company_id, event_id, mode, wheel_name, published, time_rotation, is_automatic_rotation, automatic_timeout_rotation, prizes_number, created_at, updated_at";
+
 /** Header HTTP con el que las estaciones envían la clave. */
 export const KIOSK_KEY_HEADER = "x-kiosk-key";
 
 /** Alfabeto sin caracteres ambiguos (sin 0/O, 1/I/L) para teclear sin errores. */
 const ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
-/** 16 caracteres de un alfabeto de 31 ≈ 79 bits de entropía. */
-const KEY_LENGTH = 16;
+/**
+ * 28 caracteres de un alfabeto de 31 símbolos = 28 × log2(31) ≈ 138,7 bits
+ * de azar (mínimo exigido: 128 bits = 26 caracteres).
+ */
+const KEY_LENGTH = 28;
 
 /** Normaliza lo tecleado: mayúsculas y solo alfanuméricos (quita guiones/espacios). */
 export function normalizeKioskKey(raw: string): string {
   return raw.toUpperCase().replace(/[^A-Z0-9]/g, "");
 }
 
-/** Genera una clave aleatoria legible, p. ej. `K7M2-9QXP-4TDH-W3NB`. */
+/** Genera una clave aleatoria legible en 7 grupos de 4, p. ej. `K7M2-9QXP-4TDH-W3NB-...`. */
 export function generateKioskKey(): string {
   let key = "";
   for (let i = 0; i < KEY_LENGTH; i++) {
