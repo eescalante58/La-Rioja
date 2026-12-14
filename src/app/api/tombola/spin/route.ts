@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/server";
 import { randomInt, createHash } from "node:crypto";
+import { authorizeKiosk, requireWheelSalt, WheelSaltMissingError } from "@/lib/kiosk-key";
 
 interface ParticipatingCard {
   id: number;
@@ -46,12 +47,20 @@ export async function POST(request: NextRequest) {
         { status: 404 },
       );
     }
+    // Clave de kiosko (o sesión de administrador) antes de tocar nada.
+    const denied = await authorizeKiosk(request, cfg);
+    if (denied) return denied;
+
     if (cfg.mode === "Premios") {
       return NextResponse.json(
         { success: false, error: "Esta ruleta no es de tómbola." },
         { status: 400 },
       );
     }
+
+    // WHEEL_SALT se exige antes de marcar ganador: así un fallo de
+    // configuración no deja un cartón sorteado sin auditoría.
+    const salt = requireWheelSalt();
 
     // Participantes sortea los cartones auto-registrados por los asistentes
     // en /registro; Cartones usa la carga masiva de vendidos/donados.
@@ -147,7 +156,6 @@ export async function POST(request: NextRequest) {
 
     // 5. Auditoría (mismo esquema que wheel_spins de la ruleta)
     const spunAt = new Date().toISOString();
-    const salt = process.env.WHEEL_SALT || "larioja-secret-salt-2026";
     const hashData = `${cfg.id}|null|Cartón #${winner.card_number}|${winner.card_number}|${spunAt}|${salt}`;
     const verificationHash = createHash("sha256").update(hashData).digest("hex");
 
@@ -180,6 +188,13 @@ export async function POST(request: NextRequest) {
       prizesNumber,
     });
   } catch (err: unknown) {
+    if (err instanceof WheelSaltMissingError) {
+      console.error(err.message);
+      return NextResponse.json(
+        { success: false, error: err.message, code: "WHEEL_SALT_MISSING" },
+        { status: 500 },
+      );
+    }
     console.error("Error spinning tombola in API:", err);
     return NextResponse.json(
       { success: false, error: "Internal Server Error" },

@@ -4,6 +4,14 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { Dices, Ticket, Maximize, Minimize, Volume2, VolumeX, RotateCcw } from "lucide-react";
 import confetti from "canvas-confetti";
 import { callAction } from "@/lib/action-client";
+import KioskKeyPrompt from "@/components/kiosk/KioskKeyPrompt";
+import {
+  clearKioskKey,
+  getStoredKioskKey,
+  isKioskAuthError,
+  kioskHeaders,
+  storeKioskKey,
+} from "@/lib/kiosk-key-client";
 
 interface WheelSummary {
   id: number;
@@ -81,6 +89,8 @@ export default function Tombola({ wheels, cardImageUrl }: TombolaProps) {
   const [selectedWheel, setSelectedWheel] = useState<WheelSummary | null>(
     wheels.length === 1 ? wheels[0] : null,
   );
+  /** Diálogo de clave de kiosko (se pide una vez y se guarda en el navegador). */
+  const [kioskPrompt, setKioskPrompt] = useState<{ error?: string } | null>(null);
   const [tombConfig, setTombConfig] = useState<TombolaConfig | null>(null);
   const [participants, setParticipants] = useState<number[]>([]);
   const [winners, setWinners] = useState<number[]>([]);
@@ -301,6 +311,12 @@ export default function Tombola({ wheels, cardImageUrl }: TombolaProps) {
   const runSpin = useCallback(async () => {
     if (spinning || !selectedWheel || participants.length === 0 || prizeLimitReached) return;
 
+    // Sin clave de kiosko guardada: pedirla antes de arrancar la animación.
+    if (!getStoredKioskKey(selectedWheel.id)) {
+      setKioskPrompt({});
+      return;
+    }
+
     const rotationSec = tombConfig?.time_rotation || 5;
     operatorSpin.current = true;
     setSpinning(true);
@@ -318,10 +334,21 @@ export default function Tombola({ wheels, cardImageUrl }: TombolaProps) {
       // El ganador lo decide el servidor — la petición sale YA para 0 latencia
       const res = await fetch(`/api/tombola/spin?id=${selectedWheel.id}`, {
         method: "POST",
+        headers: kioskHeaders(selectedWheel.id),
       });
       const result = await res.json();
 
       if (!result?.success) {
+        if (isKioskAuthError(result)) {
+          // Clave rechazada (o cambiada): se olvida y se pide de nuevo.
+          // `finally` restablece spinning/operatorSpin.
+          clearKioskKey(selectedWheel.id);
+          stopBallTicker();
+          setCurrentBall(null);
+          if (suspenseAudio.current) suspenseAudio.current.pause();
+          setKioskPrompt({ error: result.error });
+          return;
+        }
         if (result?.finished) {
           setDrawFinished(true);
           setSpinning(false);
@@ -507,6 +534,17 @@ export default function Tombola({ wheels, cardImageUrl }: TombolaProps) {
 
   return (
     <div className="flex flex-col items-center gap-4 relative w-full max-w-[1600px] mx-auto px-4">
+      {kioskPrompt && selectedWheel && (
+        <KioskKeyPrompt
+          wheelName={selectedWheel.wheel_name}
+          error={kioskPrompt.error}
+          onSubmit={(key) => {
+            storeKioskKey(selectedWheel.id, key);
+            setKioskPrompt(null);
+          }}
+          onCancel={() => setKioskPrompt(null)}
+        />
+      )}
       {/* Animaciones CSS de la tómbola */}
       <style jsx global>{`
         @keyframes drum-spin {

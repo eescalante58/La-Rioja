@@ -7,6 +7,7 @@ import { randomInt, createHash } from "node:crypto";
 import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Tables } from "@/types/database";
+import { generateKioskKey, hashKioskKey, requireWheelSalt, WheelSaltMissingError } from "@/lib/kiosk-key";
 
 /**
  * Server actions del módulo Ruleta La Rioja.
@@ -147,8 +148,10 @@ async function getWheelsInternal(companyId: number, eventId: string) {
     }
   }
 
-  const wheels = (configs || []).map((cfg) => ({
+  // El hash de la clave de kiosko no viaja al navegador: solo si existe.
+  const wheels = (configs || []).map(({ kiosk_key_hash, ...cfg }) => ({
     ...cfg,
+    has_kiosk_key: !!kiosk_key_hash,
     winners_count: winnerCounts.get(cfg.id) ?? 0,
     items: (items || []).filter((i) => i.wheel_id === cfg.id),
   }));
@@ -381,6 +384,12 @@ export const saveWheelItems = withRole(
 
 /**
  * Publica/despublica una ruleta para la página de proyección.
+ *
+ * Al PUBLICAR genera una clave de kiosko nueva (las estaciones /ruleta,
+ * /tombola y /tombola/monitor la exigen para girar y ver ganadores). Se
+ * guarda solo su hash y la clave en texto se devuelve UNA vez en
+ * `kioskKey`: no se puede volver a consultar. Al despublicar se borra el
+ * hash, de modo que una clave filtrada no sobrevive a la despublicación.
  */
 async function toggleWheelPublishedInternal(
   companyId: number,
@@ -388,21 +397,58 @@ async function toggleWheelPublishedInternal(
   published: boolean,
 ) {
   const supabase = await createClient();
-  const { error } = await supabase
+  const kioskKey = published ? generateKioskKey() : null;
+  const { data, error } = await supabase
     .from("wheel_configs")
-    .update({ published })
+    .update({
+      published,
+      kiosk_key_hash: kioskKey ? hashKioskKey(kioskKey) : null,
+    })
     .eq("id", wheelId)
-    .eq("company_id", companyId);
+    .eq("company_id", companyId)
+    .select("id");
 
   if (error) return { error: error.message };
+  if (!data || data.length === 0) return { error: "No se encontró la ruleta." };
   revalidatePath("/admin/bingo");
   revalidatePath("/ruleta");
-  return { success: true };
+  return { success: true, kioskKey };
 }
 
 export const toggleWheelPublished = withRole(
   4,
   withCompanyAccess(toggleWheelPublishedInternal, 0),
+);
+
+/**
+ * Genera una clave de kiosko NUEVA para una ruleta ya publicada. La clave
+ * anterior deja de funcionar de inmediato (las estaciones vuelven a
+ * pedirla). Devuelve la clave en texto una sola vez.
+ */
+async function regenerateWheelKioskKeyInternal(
+  companyId: number,
+  wheelId: number,
+) {
+  const supabase = await createClient();
+  const kioskKey = generateKioskKey();
+  const { data, error } = await supabase
+    .from("wheel_configs")
+    .update({ kiosk_key_hash: hashKioskKey(kioskKey) })
+    .eq("id", wheelId)
+    .eq("company_id", companyId)
+    .eq("published", true)
+    .select("id");
+
+  if (error) return { error: error.message };
+  if (!data || data.length === 0) {
+    return { error: "La ruleta no existe o no está publicada." };
+  }
+  return { success: true, kioskKey };
+}
+
+export const regenerateWheelKioskKey = withRole(
+  4,
+  withCompanyAccess(regenerateWheelKioskKeyInternal, 0),
 );
 
 /**
@@ -578,7 +624,10 @@ export async function getPublicWheelData(wheelId: number) {
     buildSegments(supabase, cfg),
   ]);
 
-  return { data: { config: cfg, segments, spinsCount: awardedPrizesCount ?? 0 } };
+  // El hash de la clave de kiosko nunca sale del servidor.
+  const { kiosk_key_hash: _kioskKeyHash, ...publicConfig } = cfg;
+  void _kioskKeyHash;
+  return { data: { config: publicConfig, segments, spinsCount: awardedPrizesCount ?? 0 } };
 }
 
 /**
@@ -657,7 +706,13 @@ export async function spinWheel(wheelId: number) {
   const prizeLabel = isPrize ? winner.label : null;
 
   // Generar Hash de Verificación para auditoría reforzada (integridad).
-  const salt = process.env.WHEEL_SALT || "larioja-secret-salt-2026";
+  let salt: string;
+  try {
+    salt = requireWheelSalt();
+  } catch (err) {
+    if (err instanceof WheelSaltMissingError) return { error: err.message };
+    throw err;
+  }
   const hashData = `${cfg.id}|${winner.itemId}|${winner.label}|${winner.cardNumber}|${spunAt}|${salt}`;
   const verificationHash = createHash("sha256").update(hashData).digest("hex");
 
