@@ -48,6 +48,12 @@ import WhatsAppPopup from "./bingo/WhatsAppPopup";
 import UnsoldCardsReportDialog from "./UnsoldCardsReportDialog";
 import MobileCardTable from "./MobileCardTable";
 import { singleRelation } from "@/lib/utils";
+import {
+  dashApi,
+  fetchInvoiceByNumber,
+  type DashApiResponse,
+} from "./dashboard/dashboard-api";
+import { formatCurrency, formatEventDate } from "./dashboard/format";
 import type {
   CardPriceSummary,
   CardTypeSummary,
@@ -186,17 +192,10 @@ export default function RealtimeDashboardWrapper({
 
   const supabase = createClient();
 
-  /**
-   * GET JSON al Route Handler /api/dashboard (sin re-render RSC:
-   * las Server Actions re-renderizaban la página completa por llamada).
-   */
-  const dashApi = (view: string, query = "") =>
-    fetch(`/api/dashboard?view=${view}${query}`).then((r) => r.json());
-
   // Function to refresh data from server
   const refreshData = async () => {
     console.log("Realtime update detected, refreshing dashboard data...");
-    const newData = await dashApi("data");
+    const newData = await dashApi<DashboardData>("data");
     if (newData.success) {
       setData(newData);
       // El conteo fresco ya incluye los INSERTs recibidos: reset del delta
@@ -215,12 +214,12 @@ export default function RealtimeDashboardWrapper({
   };
 
   const loadCardTypeSummary = async () => {
-    const res = await dashApi("card-type-summary");
+    const res = await dashApi<DashApiResponse<CardTypeSummary[]>>("card-type-summary");
     if (res.success && res.data) setCardTypeSummary(res.data);
   };
 
   const loadCardPriceSummary = async () => {
-    const res = await dashApi("card-price-summary");
+    const res = await dashApi<DashApiResponse<CardPriceSummary[]>>("card-price-summary");
     if (res.success && res.data) setCardPriceSummary(res.data);
   };
 
@@ -234,12 +233,12 @@ export default function RealtimeDashboardWrapper({
   };
 
   const loadAssignmentByLevel = async () => {
-    const res = await dashApi("assignment-by-level");
+    const res = await dashApi<DashApiResponse<LevelAssignment[]>>("assignment-by-level");
     if (res.success && res.data) setAssignmentByLevel(res.data);
   };
 
   const loadCountries = async () => {
-    const res = await dashApi("countries");
+    const res = await dashApi<DashApiResponse<CountryCode[]>>("countries");
     if (res.success && res.data) setCountries(res.data);
   };
 
@@ -253,7 +252,7 @@ export default function RealtimeDashboardWrapper({
   const handleDateDrillDown = async (date: string) => {
     setSelectedDate(date);
     setIsLoadingDrillDown(true);
-    const res = await dashApi(
+    const res = await dashApi<DashApiResponse<DateInvoice[]>>(
       "invoices-by-date",
       `&date=${encodeURIComponent(date)}`,
     );
@@ -273,7 +272,7 @@ export default function RealtimeDashboardWrapper({
   const handleEventDateDrillDown = async () => {
     if (!data.eventDate) return;
     setIsLoadingDrillDown(true);
-    const res = await dashApi(
+    const res = await dashApi<DashApiResponse<SalesSummaryGroup[]>>(
       "sales-summary-by-date",
       `&date=${encodeURIComponent(data.eventDate)}`,
     );
@@ -295,7 +294,7 @@ export default function RealtimeDashboardWrapper({
    */
   const handleEventDateGroup = async (group: SalesSummaryGroup) => {
     setIsLoadingDrillDown(true);
-    const res = await dashApi(
+    const res = await dashApi<DashApiResponse<GroupInvoice[]>>(
       "invoices-by-date-group",
       `&date=${encodeURIComponent(data.eventDate ?? "")}&manager=${encodeURIComponent(group.manager_name)}&method=${encodeURIComponent(group.payment_method)}&price=${group.card_price}`,
     );
@@ -310,7 +309,7 @@ export default function RealtimeDashboardWrapper({
 
   const handleManagerDrillDown = async () => {
     setIsLoadingDrillDown(true);
-    const res = await dashApi("sales-by-manager");
+    const res = await dashApi<DashApiResponse<ManagerBreakdown[]>>("sales-by-manager");
     if (res.success && res.data) {
       setManagerBreakdown(res.data);
       setSelectedManager(null);
@@ -326,7 +325,7 @@ export default function RealtimeDashboardWrapper({
 
   const handleManagerInvoices = async (managerName: string) => {
     setIsLoadingDrillDown(true);
-    const res = await dashApi(
+    const res = await dashApi<DashApiResponse<CustomerInvoice[]>>(
       "invoices-by-manager",
       `&manager=${encodeURIComponent(managerName)}`,
     );
@@ -344,7 +343,7 @@ export default function RealtimeDashboardWrapper({
   /** Facturas pagadas de un cliente del ranking (drill-down). */
   const handleCustomerInvoices = async (customerName: string) => {
     setIsLoadingDrillDown(true);
-    const res = await dashApi(
+    const res = await dashApi<DashApiResponse<CustomerInvoice[]>>(
       "invoices-by-customer",
       `&customer=${encodeURIComponent(customerName)}`,
     );
@@ -372,7 +371,7 @@ export default function RealtimeDashboardWrapper({
 
   const handleInvoiceCards = async (invoiceNumber: string) => {
     setIsLoadingDrillDown(true);
-    const res = await dashApi(
+    const res = await dashApi<DashApiResponse<InvoiceCard[]>>(
       "invoice-cards",
       `&invoice=${encodeURIComponent(invoiceNumber)}`,
     );
@@ -387,7 +386,7 @@ export default function RealtimeDashboardWrapper({
 
   const handleStudentDrillDown = async (student: LevelStudent) => {
     setIsLoadingDrillDown(true);
-    const res = await dashApi("student-cards", `&studentId=${student.id}`);
+    const res = await dashApi<DashApiResponse<StudentCard[]>>("student-cards", `&studentId=${student.id}`);
     if (res.success && res.data) {
       setSelectedStudent(student);
       setStudentCards(res.data);
@@ -401,7 +400,7 @@ export default function RealtimeDashboardWrapper({
   const handleCustomerDrillDown = async () => {
     if (!data.companyId) return;
     setIsLoadingDrillDown(true);
-    const res = await dashApi("customers");
+    const res = await dashApi<DashApiResponse<Customer[]>>("customers");
     if (res.success && res.data) {
       setCustomerList(res.data);
       setIsCustomerListOpen(true);
@@ -418,7 +417,7 @@ export default function RealtimeDashboardWrapper({
   /** Drill-down: cartones auto-registrados en /registro (Participantes). */
   const handleRegisteredDrillDown = async () => {
     setIsLoadingDrillDown(true);
-    const res = await dashApi("registered-cards");
+    const res = await dashApi<DashApiResponse<RegisteredCard[]>>("registered-cards");
     if (res.success && res.data) {
       setRegisteredCards(res.data);
       setIsRegisteredOpen(true);
@@ -442,7 +441,7 @@ export default function RealtimeDashboardWrapper({
   useEffect(() => {
     if (!isRegisteredOpen || reportedDelta === 0) return;
     const t = setTimeout(async () => {
-      const res = await dashApi("registered-cards");
+      const res = await dashApi<DashApiResponse<RegisteredCard[]>>("registered-cards");
       if (res.success && res.data) setRegisteredCards(res.data);
     }, 1500);
     return () => clearTimeout(t);
@@ -567,18 +566,6 @@ export default function RealtimeDashboardWrapper({
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  /**
-   * Fetches a full invoice (with associated card numbers) via the /api/invoice
-   * route handler. Route handlers return plain JSON and do NOT trigger the
-   * page RSC re-render that server actions cause on every call.
-   */
-  const fetchInvoiceByNumber = async (invoiceNumber: string | number) => {
-    const res = await fetch(
-      `/api/invoice?n=${encodeURIComponent(invoiceNumber)}`,
-    );
-    return res.json();
-  };
-
   const handleSearchResultClick = async (result: SearchResult) => {
     setShowSearchResults(false);
     setSearchQuery("");
@@ -609,29 +596,6 @@ export default function RealtimeDashboardWrapper({
       );
       setIsQuickCardDetailOpen(true);
     }
-  };
-
-  /**
-   * Formatea `events.event_date` (columna `date` sin hora) en es-SV;
-   * interpretada en UTC para no desplazar el día por zona horaria.
-   */
-  const formatEventDate = (iso: string) => {
-    const d = new Date(`${iso}T00:00:00Z`);
-    if (isNaN(d.getTime())) return iso;
-    return d.toLocaleDateString("es-SV", {
-      weekday: "long",
-      year: "numeric",
-      month: "long",
-      day: "numeric",
-      timeZone: "UTC",
-    });
-  };
-
-  const formatCurrency = (val: number) => {
-    return new Intl.NumberFormat("en-US", {
-      style: "currency",
-      currency: "USD",
-    }).format(val);
   };
 
   useEffect(() => {
