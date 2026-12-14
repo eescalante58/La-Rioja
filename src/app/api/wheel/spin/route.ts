@@ -1,8 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/server";
-import { randomInt, createHash } from "node:crypto";
+import { randomInt } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { authorizeKiosk, requireWheelSalt, WheelSaltMissingError } from "@/lib/kiosk-key";
+import {
+  checkPrizeLimit,
+  countAwardedSpins,
+  drawErrorResponse,
+  openDraw,
+  parseWheelId,
+  recordSpin,
+} from "@/lib/draw-core";
 
 /**
  * Interface for wheel segments.
@@ -74,56 +81,29 @@ async function buildSegments(
  * and achieve near-zero latency for live events.
  */
 export async function POST(request: NextRequest) {
-  const { searchParams } = new URL(request.url);
-  const wheelIdStr = searchParams.get("id");
-  
-  if (!wheelIdStr) {
-    return NextResponse.json({ success: false, error: "ID de ruleta requerido" }, { status: 400 });
-  }
+  const parsed = parseWheelId(request, "ID de ruleta requerido");
+  if (!parsed.ok) return parsed.response;
 
-  const wheelId = parseInt(wheelIdStr);
   const supabase = createAdminClient();
 
   try {
-    // 1. Fetch wheel config
-    const { data: cfg, error } = await supabase
-      .from("wheel_configs")
-      .select("*")
-      .eq("id", wheelId)
-      .eq("published", true)
-      .single();
-
-    if (error || !cfg) {
-      return NextResponse.json({ success: false, error: "La ruleta no está disponible o no está publicada." }, { status: 404 });
-    }
-
-    // Clave de kiosko (o sesión de administrador) antes de tocar nada.
-    const denied = await authorizeKiosk(request, cfg);
-    if (denied) return denied;
-
+    // 1. Sorteo publicado + clave de kiosko + WHEEL_SALT (lógica común en draw-core).
     // WHEEL_SALT se exige antes de girar: así un fallo de configuración
     // no deja stock descontado sin auditoría.
-    const salt = requireWheelSalt();
+    const draw = await openDraw(request, supabase, parsed.wheelId, {
+      notFoundMessage: "La ruleta no está disponible o no está publicada.",
+    });
+    if (!draw.ok) return draw.response;
+    const { cfg, salt } = draw;
 
     const prizesNumber = cfg.prizes_number ?? 0;
-    const { count: awardedPrizesCount } = await supabase
-      .from("wheel_spins")
-      .select("id", { count: "exact", head: true })
-      .eq("wheel_id", cfg.id)
-      .not("prize_label", "is", null);
+    const awardedPrizesCount = await countAwardedSpins(supabase, cfg.id);
 
-    if (prizesNumber > 0 && (awardedPrizesCount ?? 0) >= prizesNumber) {
-      return NextResponse.json(
-        {
-          success: false,
-          finished: true,
-          error: `La ruleta ya completó los ${prizesNumber} premios configurados.`,
-          spinsCount: awardedPrizesCount ?? 0,
-          prizesNumber,
-        },
-        { status: 400 },
-      );
-    }
+    const limitReached = checkPrizeLimit(cfg, awardedPrizesCount, {
+      message: (n) => `La ruleta ya completó los ${n} premios configurados.`,
+      deliveredKey: "spinsCount",
+    });
+    if (limitReached) return limitReached;
 
     // 2. Build segments
     const segments = await buildSegments(supabase, cfg);
@@ -139,7 +119,7 @@ export async function POST(request: NextRequest) {
           success: false,
           finished: true,
           error: "Sorteo finalizado — ya no quedan premios en la ruleta.",
-          spinsCount: awardedPrizesCount ?? 0,
+          spinsCount: awardedPrizesCount,
           prizesNumber,
         },
         { status: 400 },
@@ -219,34 +199,20 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const spunAt = new Date().toISOString();
-    
     // Determinar si el giro otorga un premio real. 
     // En modo Premios, depende de la bandera is_prize del segmento.
     // En otros modos (Cartones/Participantes), cada giro es un ganador.
     const isPrize = cfg.mode !== "Premios" || winner.isPrize !== false;
     const prizeLabel = isPrize ? winner.label : null;
 
-    // Generar Hash de Verificación para auditoría reforzada (integridad).
-    // El hash incluye datos del giro y un salt secreto para evitar falsificaciones.
-    const hashData = `${cfg.id}|${winner.itemId}|${winner.label}|${winner.cardNumber}|${spunAt}|${salt}`;
-    const verificationHash = createHash("sha256").update(hashData).digest("hex");
-
-    // 4. Auditoría del giro. Si el trigger de prizes_number rechaza un giro
-    // concurrente, se restaura el stock descontado (compensacion CAS).
-    const { error: auditError } = await supabase.from("wheel_spins").insert({
-      wheel_id: cfg.id,
-      company_id: cfg.company_id,
-      event_id: cfg.event_id,
-      mode: cfg.mode,
-      wheel_name: cfg.wheel_name,
-      item_id: winner.itemId,
-      winner_label: winner.label,
-      card_number: winner.cardNumber ?? null,
-      prize_label: prizeLabel,
-      spun_by: null, // Public spin
-      spun_at: spunAt,
-      verification_hash: verificationHash,
+    // 4. Auditoría del giro (hash de verificación incluido, ver draw-core).
+    // Si el trigger de prizes_number rechaza un giro concurrente, se
+    // restaura el stock descontado (compensacion CAS).
+    const { error: auditError } = await recordSpin(supabase, cfg, salt, {
+      itemId: winner.itemId,
+      winnerLabel: winner.label,
+      cardNumber: winner.cardNumber,
+      prizeLabel,
     });
 
     if (auditError) {
@@ -268,7 +234,7 @@ export async function POST(request: NextRequest) {
           success: false,
           finished,
           error: auditError.message,
-          spinsCount: finished ? prizesNumber : (awardedPrizesCount ?? 0),
+          spinsCount: finished ? prizesNumber : awardedPrizesCount,
           prizesNumber,
         },
         { status: 400 },
@@ -284,15 +250,10 @@ export async function POST(request: NextRequest) {
       cardNumber: winner.cardNumber ?? null,
       itemId: winner.itemId,
       segments, // Devolvemos los segmentos usados en el giro con el stock actualizado
-      spinsCount: isPrize ? (awardedPrizesCount ?? 0) + 1 : (awardedPrizesCount ?? 0),
+      spinsCount: isPrize ? awardedPrizesCount + 1 : awardedPrizesCount,
       prizesNumber,
     });
   } catch (err: unknown) {
-    if (err instanceof WheelSaltMissingError) {
-      console.error(err.message);
-      return NextResponse.json({ success: false, error: err.message, code: "WHEEL_SALT_MISSING" }, { status: 500 });
-    }
-    console.error("Error spinning wheel in API:", err);
-    return NextResponse.json({ success: false, error: "Internal Server Error" }, { status: 500 });
+    return drawErrorResponse(err, "Error spinning wheel in API:");
   }
 }
