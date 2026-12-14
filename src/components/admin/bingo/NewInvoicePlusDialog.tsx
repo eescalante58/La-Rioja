@@ -7,21 +7,36 @@ import {
   Title,
   Text,
   TextInput,
-  Select,
-  SelectItem,
   Button,
 } from "@tremor/react";
-import { Smartphone, DollarSign, Search, Hash, Ticket } from "lucide-react";
+import { Search, Hash, Ticket } from "lucide-react";
 import { redirectIfSessionExpired } from "@/lib/auth/sessionFeedback";
 import InventoryDialogs from "./InventoryDialogs";
 import { getErrorMessage } from "@/lib/utils";
+import { PLUS_LABEL_CLASS } from "./invoice/fieldStyles";
+import {
+  CustomerNameField,
+  CustomerPhoneField,
+  WhatsAppField,
+} from "./invoice/CustomerFields";
+import InvoiceTotals from "./invoice/InvoiceTotals";
+import {
+  InvoiceDateField,
+  InvoiceStatusField,
+  ObservationField,
+  PaymentMethodField,
+} from "./invoice/PaymentFields";
+import PhoneAreaField from "./invoice/PhoneAreaField";
+import SellerField from "./invoice/SellerField";
+import { saveInvoice, validateCardSelection } from "./invoice/saveInvoice";
+import { usePhoneArea } from "./invoice/usePhoneArea";
+import { fetchSellers, filterSellers, useSellers } from "./invoice/useSellers";
 import type {
   CountryCode,
   Invoice,
   InventoryEventRef,
   InvoiceEventContext,
   InvoiceWithCards,
-  Seller,
 } from "@/types/bingo";
 
 interface NewInvoicePlusDialogProps {
@@ -62,15 +77,11 @@ export default function NewInvoicePlusDialog({
   const [checkingRange, setCheckingRange] = useState(false);
   const [cardsNumber, setCardsNumber] = useState<number>(1);
   const [cardPrice, setCardPrice] = useState<number>(0);
-  const [phoneArea, setPhoneArea] = useState("+503");
-  const [phoneIso2, setPhoneIso2] = useState("SV");
+  const area = usePhoneArea(countries);
   const [phoneNumber, setPhoneNumber] = useState("");
-  const [areaListOpen, setAreaListOpen] = useState(false);
-  /** true si el usuario esta digitando en el area code (activa el filtro). */
-  const [isTypingArea, setIsTypingArea] = useState(false);
   const [whatsappNumber, setWhatsappNumber] = useState("");
   const [managerName, setInvoiceManagerName] = useState("");
-  const [sellers, setSellers] = useState<string[]>([]);
+  const { sellers, setSellers, addSellers } = useSellers();
   const [selectedCards, setSelectedInvoiceCards] = useState<number[]>([]);
   const [fromCard, setFromCard] = useState("");
   const [toCard, setToCard] = useState("");
@@ -111,60 +122,6 @@ export default function NewInvoicePlusDialog({
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   /**
-   * Países ordenados alfabéticamente por nombre (es-ES). El prop ya viene
-   * ordenado desde el servidor; el sort defensivo lo garantiza aunque la
-   * fuente cambie.
-   */
-  const sortedCountries = useMemo(
-    () => [...countries].sort((a, b) => a.name.localeCompare(b.name, "es")),
-    [countries],
-  );
-
-  /** Solo dígitos: "+1-721" → "1721" (algunos códigos traen guiones). */
-  const digitsOf = (v: string) => v.replace(/\D/g, "");
-
-  /** URL de bandera por ISO2 (flagcdn — los emojis de bandera no se ven en Windows). */
-  const flagUrl = (iso2: string, w: 20 | 40 = 40) =>
-    `https://flagcdn.com/w${w}/${iso2.toLowerCase()}.png`;
-
-  // País detectado: prioritiza iso2 si existe (seleccion manual);
-  // si no (digitando), busca por codigo exacto o prefijo unico.
-  // Para el codigo +1, prioritiza Estados Unidos si no hay seleccion manual.
-  const selectedCountry = useMemo(() => {
-    if (phoneIso2) {
-      const match = countries.find((c) => c.iso2 === phoneIso2);
-      if (match) return match;
-    }
-    const digits = digitsOf(phoneArea);
-    if (!digits) return null;
-    const exactMatches = countries.filter((c) => digitsOf(c.phone_code) === digits);
-    if (exactMatches.length > 0) {
-      // Si hay match exacto y es "1", prioritiza US
-      if (digits === "1") {
-        const us = exactMatches.find((c) => c.iso2 === "US");
-        if (us) return us;
-      }
-      return exactMatches[0];
-    }
-    const candidates = countries.filter((c) =>
-      digitsOf(c.phone_code).startsWith(digits),
-    );
-    return candidates.length === 1 ? candidates[0] : null;
-  }, [phoneArea, phoneIso2, countries]);
-
-  // Lista del dropdown: se ordena alfabéticamente. Se filtra solo si el
-  // usuario está digitando activamente (isTypingArea). Si solo enfocó el
-  // campo, mostramos la lista completa para facilitar la navegación.
-  const filteredCountries = useMemo(() => {
-    if (!isTypingArea) return sortedCountries;
-    const digits = digitsOf(phoneArea);
-    if (!digits) return sortedCountries;
-    return sortedCountries.filter((c) =>
-      digitsOf(c.phone_code).startsWith(digits),
-    );
-  }, [phoneArea, sortedCountries, isTypingArea]);
-
-  /**
    * Genera y asigna el siguiente número automático "FactAut-NNNNNN"
    * (correlativo por empresa+evento, calculado en el servidor).
    */
@@ -200,8 +157,7 @@ export default function NewInvoicePlusDialog({
   const resetForm = () => {
     setCardPrice(currentEvent?.cardValue ?? 0);
     setCardsNumber(1);
-    setPhoneArea("+503");
-    setPhoneIso2("SV");
+    area.resetArea();
     setPhoneNumber("");
     setWhatsappNumber("");
     setInvoiceManagerName("");
@@ -229,26 +185,21 @@ export default function NewInvoicePlusDialog({
   }, [currentEvent, isOpen]);
 
   useEffect(() => {
-    const area = phoneArea.replace(/\+/g, "");
+    const areaDigits = area.phoneArea.replace(/\+/g, "");
     const phone = phoneNumber.replace(/\D/g, "");
-    if (area || phone) {
-      setWhatsappNumber(`${area}${phone}`);
+    if (areaDigits || phone) {
+      setWhatsappNumber(`${areaDigits}${phone}`);
     }
-  }, [phoneArea, phoneNumber]);
+  }, [area.phoneArea, phoneNumber]);
 
   const loadInitialData = async () => {
     if (!currentEvent) return;
     try {
-      const res = await fetch(
-        `/api/bingo/sellers?companyId=${currentEvent.companyId}&eventId=${encodeURIComponent(currentEvent.eventId)}`,
+      const uniqueSellers = await fetchSellers(
+        currentEvent.companyId,
+        currentEvent.eventId,
       );
-      const sellersRes = await res.json();
-      if (sellersRes.success && sellersRes.data) {
-        const uniqueSellers = Array.from(
-          new Set((sellersRes.data as Seller[]).map((s) => s.sold_by).filter(Boolean)),
-        ) as string[];
-        setSellers(uniqueSellers.sort());
-      }
+      if (uniqueSellers) setSellers(uniqueSellers);
     } catch {
       // Lista de vendedores es solo una ayuda de autocompletado; si falla
       // el campo sigue aceptando texto libre.
@@ -278,9 +229,7 @@ export default function NewInvoicePlusDialog({
           [...byName.values()].sort((a, b) => a.name.localeCompare(b.name, "es")),
         );
         if (extraSellers.size > 0) {
-          setSellers((prev) =>
-            Array.from(new Set([...prev, ...extraSellers])).sort(),
-          );
+          addSellers(extraSellers);
         }
       }
     } catch {
@@ -295,8 +244,8 @@ export default function NewInvoicePlusDialog({
     if (hint.phone) {
       setPhoneNumber(hint.phone);
       if (hint.area) {
-        setPhoneArea(hint.area.startsWith("+") ? hint.area : `+${hint.area}`);
-        setPhoneIso2(""); // permite que la bandera se redetecte por el código
+        // iso2 vacío: permite que la bandera se redetecte por el código
+        area.setArea(hint.area.startsWith("+") ? hint.area : `+${hint.area}`);
       }
     }
     setActiveSuggest(null);
@@ -322,10 +271,10 @@ export default function NewInvoicePlusDialog({
     return q ? phones.filter((h) => h.phone.replace(/\D/g, "").includes(q)) : phones;
   }, [customerHints, phoneNumber]);
 
-  const sellerHints = useMemo(() => {
-    const q = managerName.trim().toLowerCase();
-    return q ? sellers.filter((s) => s.toLowerCase().includes(q)) : sellers;
-  }, [sellers, managerName]);
+  const sellerHints = useMemo(
+    () => filterSellers(sellers, managerName),
+    [sellers, managerName],
+  );
 
   const handleVerifyRange = async () => {
     if (!fromCard || !toCard) {
@@ -384,52 +333,24 @@ export default function NewInvoicePlusDialog({
 
   const handleSave = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (selectedCards.length === 0) {
-      alert("Debe asociar al menos un cartón a la factura.");
-      return;
-    }
-    if (selectedCards.length !== cardsNumber) {
-      alert(
-        `Debe asociar exactamente ${cardsNumber} cartones (actualmente hay ${selectedCards.length} seleccionados).`,
-      );
-      return;
-    }
+    if (!validateCardSelection(selectedCards, cardsNumber)) return;
 
     setLoading(true);
     const formData = new FormData(e.currentTarget);
 
-    try {
-      const res = await fetch("/api/bingo/invoices", {
-        method: "POST",
-        body: formData,
-      });
-      const result = await res.json();
-      if (result?.success) {
+    await saveInvoice({
+      method: "POST",
+      formData,
+      onSaved: () => {
         // Cola de ventas: el diálogo queda abierto y limpio para el
         // siguiente comprador; la lista se refresca vía onSuccess.
         onSuccess();
         resetForm();
         setSavedFlash(`Factura #${invoiceNumber} guardada`);
         setTimeout(() => setSavedFlash(null), 3000);
-      } else if (!redirectIfSessionExpired(result)) {
-        alert("Error: " + (result?.error || "No se pudo guardar la factura."));
-      }
-    } catch (error) {
-      console.error("Error saving invoice:", error);
-      alert(
-        "Error inesperado: " +
-          (getErrorMessage(error) || "Consulte la consola para más detalles"),
-      );
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const formatCurrency = (value: number) => {
-    return new Intl.NumberFormat("en-US", {
-      style: "currency",
-      currency: "USD",
-    }).format(value);
+      },
+    });
+    setLoading(false);
   };
 
   /**
@@ -509,7 +430,7 @@ export default function NewInvoicePlusDialog({
               {/* Fila 1: factura, fecha, pago, estado */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div className="space-y-1 col-span-2 sm:col-span-1">
-                  <Text className="text-xs font-black uppercase text-gray-600 dark:text-gray-300 tracking-wider">
+                  <Text className={PLUS_LABEL_CLASS}>
                     N° Factura
                   </Text>
                   <div className="flex gap-2">
@@ -532,78 +453,37 @@ export default function NewInvoicePlusDialog({
                     </button>
                   </div>
                 </div>
-                <div className="space-y-1">
-                  <Text className="text-xs font-black uppercase text-gray-600 dark:text-gray-300 tracking-wider">
-                    Fecha
-                  </Text>
-                  <input
-                    name="invoice_date"
-                    type="date"
-                    value={invoiceDate}
-                    onChange={(e) => setInvoiceDate(e.target.value)}
-                    required
-                    className="w-full p-2 text-sm rounded-lg border border-gray-200 dark:border-gray-800 bg-transparent dark:text-white focus:outline-none focus:ring-2 focus:ring-larioja-azul"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <Text className="text-xs font-black uppercase text-gray-600 dark:text-gray-300 tracking-wider">
-                    Método de Pago
-                  </Text>
-                  <Select
-                    value={paymentMethod}
-                    onValueChange={setPaymentMethod}
-                    enableClear={false}
-                  >
-                    <SelectItem value="efectivo">Efectivo</SelectItem>
-                    <SelectItem value="transferencia">Transferencia</SelectItem>
-                    <SelectItem value="tarjeta debito">Tarjeta Débito</SelectItem>
-                    <SelectItem value="tarjeta credito">Tarjeta Crédito</SelectItem>
-                  </Select>
-                  <input type="hidden" name="payment_method" value={paymentMethod} />
-                </div>
-                <div className="space-y-1">
-                  <Text className="text-xs font-black uppercase text-gray-600 dark:text-gray-300 tracking-wider">
-                    Estado
-                  </Text>
-                  <Select
-                    value={status}
-                    onValueChange={(v) => {
-                      setStatus(v);
-                      // Donada: el valor del cartón es $0 por defecto
-                      if (v === "Donada") setCardPrice(0);
-                    }}
-                    enableClear={false}
-                  >
-                    <SelectItem value="pagada">Pagada</SelectItem>
-                    <SelectItem value="pendiente">Pendiente</SelectItem>
-                    <SelectItem value="Donada">Donada</SelectItem>
-                  </Select>
-                  <input type="hidden" name="status" value={status} />
-                </div>
+                <InvoiceDateField value={invoiceDate} onChange={setInvoiceDate} />
+                <PaymentMethodField
+                  value={paymentMethod}
+                  onChange={setPaymentMethod}
+                />
+                <InvoiceStatusField
+                  value={status}
+                  onChange={(v) => {
+                    setStatus(v);
+                    // Donada: el valor del cartón es $0 por defecto
+                    if (v === "Donada") setCardPrice(0);
+                  }}
+                />
               </div>
 
               {/* Fila 2: cliente y email */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1 relative">
-                  <Text className="text-xs font-black uppercase text-gray-600 dark:text-gray-300 tracking-wider">
-                    Nombre del Cliente
-                  </Text>
-                  <TextInput
-                    name="customer_name"
-                    placeholder="Juan Pérez"
-                    value={customerName}
-                    onValueChange={setCustomerName}
-                    onFocus={() => setActiveSuggest("name")}
-                    onBlur={() =>
+                <CustomerNameField
+                  value={customerName}
+                  onChange={setCustomerName}
+                  inputProps={{
+                    onFocus: () => setActiveSuggest("name"),
+                    onBlur: () =>
                       setTimeout(
                         () =>
                           setActiveSuggest((s) => (s === "name" ? null : s)),
                         150,
-                      )
-                    }
-                    autoComplete="off"
-                    required
-                  />
+                      ),
+                    autoComplete: "off",
+                  }}
+                >
                   {activeSuggest === "name" && nameHints.length > 0 && (
                     <ul className="absolute left-0 z-50 mt-1 max-h-48 w-full overflow-y-auto rounded-xl border border-gray-200 bg-white shadow-xl dark:border-gray-700 dark:bg-gray-900 custom-scrollbar">
                       {nameHints.map((h) => (
@@ -624,9 +504,9 @@ export default function NewInvoicePlusDialog({
                       ))}
                     </ul>
                   )}
-                </div>
+                </CustomerNameField>
                 <div className="space-y-1 relative">
-                  <Text className="text-xs font-black uppercase text-gray-600 dark:text-gray-300 tracking-wider">
+                  <Text className={PLUS_LABEL_CLASS}>
                     Email del Cliente
                   </Text>
                   <TextInput
@@ -670,93 +550,22 @@ export default function NewInvoicePlusDialog({
 
               {/* Fila 3: contacto y vendedor */}
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-                <div className="space-y-1 relative">
-                  <Text className="text-xs font-black uppercase text-gray-600 dark:text-gray-300 tracking-wider">
-                    Código de Área
-                  </Text>
-                  <div className="relative">
-                    {selectedCountry && (
-                      <img
-                        src={flagUrl(selectedCountry.iso2)}
-                        alt={selectedCountry.name}
-                        className="absolute left-2.5 top-1/2 h-4 w-6 -translate-y-1/2 rounded-[2px] object-cover"
-                      />
-                    )}
-                    <input
-                      type="text"
-                      inputMode="tel"
-                      autoComplete="off"
-                      value={phoneArea}
-                      placeholder="+503"
-                      title={selectedCountry?.name}
-                      onChange={(e) => {
-                        const v = e.target.value.replace(/[^\d+]/g, "");
-                        setPhoneArea(v === "" || v.startsWith("+") ? v : `+${v}`);
-                        setPhoneIso2(""); // Limpia iso2 para permitir deteccion por prefijo
-                        setAreaListOpen(true);
-                        setIsTypingArea(true);
-                      }}
-                      onFocus={() => {
-                        setAreaListOpen(true);
-                        setIsTypingArea(false);
-                      }}
-                      onBlur={() => setTimeout(() => setAreaListOpen(false), 150)}
-                      className={`w-full rounded-lg border border-gray-300 bg-white py-2 text-sm text-gray-800 outline-none transition-colors focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100 ${
-                        selectedCountry ? "pl-10 pr-2" : "px-3"
-                      }`}
-                    />
-                  </div>
-                  {areaListOpen && filteredCountries.length > 0 && (
-                    <ul className="absolute left-0 z-50 mt-1 max-h-48 w-72 overflow-y-auto rounded-xl border border-gray-200 bg-white shadow-xl dark:border-gray-700 dark:bg-gray-900 custom-scrollbar">
-                      {filteredCountries.map((country) => (
-                        <li key={`${country.name}-${country.phone_code}`}>
-                          <button
-                            type="button"
-                            onMouseDown={() => {
-                              setPhoneArea(country.phone_code.startsWith("+") ? country.phone_code : `+${country.phone_code}`);
-                              setPhoneIso2(country.iso2); // Fija el pais seleccionado (US vs CA)
-                              setAreaListOpen(false);
-                            }}
-                            className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-gray-50 dark:hover:bg-gray-800"
-                          >
-                            <img
-                              src={flagUrl(country.iso2, 20)}
-                              alt=""
-                              className="h-3.5 w-5 shrink-0 rounded-[2px] object-cover"
-                            />
-                            <span className="shrink-0 font-bold text-gray-800 dark:text-gray-100">
-                              {country.phone_code}
-                            </span>
-                            <span className="truncate text-gray-500 dark:text-gray-400">
-                              - {country.name}
-                            </span>
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                  <input type="hidden" name="phone_area" value={phoneArea} />
-                </div>
-                <div className="space-y-1 relative">
-                  <Text className="text-xs font-black uppercase text-gray-600 dark:text-gray-300 tracking-wider">
-                    Teléfono
-                  </Text>
-                  <TextInput
-                    name="phone_number"
-                    type="tel"
-                    placeholder="1234567"
-                    value={phoneNumber}
-                    onValueChange={setPhoneNumber}
-                    onFocus={() => setActiveSuggest("phone")}
-                    onBlur={() =>
+                <PhoneAreaField area={area} />
+                <CustomerPhoneField
+                  value={phoneNumber}
+                  onChange={setPhoneNumber}
+                  inputProps={{
+                    type: "tel",
+                    onFocus: () => setActiveSuggest("phone"),
+                    onBlur: () =>
                       setTimeout(
                         () =>
                           setActiveSuggest((s) => (s === "phone" ? null : s)),
                         150,
-                      )
-                    }
-                    autoComplete="off"
-                  />
+                      ),
+                    autoComplete: "off",
+                  }}
+                >
                   {activeSuggest === "phone" && phoneHints.length > 0 && (
                     <ul className="absolute left-0 z-50 mt-1 max-h-48 w-full overflow-y-auto rounded-xl border border-gray-200 bg-white shadow-xl dark:border-gray-700 dark:bg-gray-900 custom-scrollbar">
                       {phoneHints.map((h) => (
@@ -777,40 +586,25 @@ export default function NewInvoicePlusDialog({
                       ))}
                     </ul>
                   )}
-                </div>
-                <div className="space-y-1">
-                  <Text className="text-xs font-black uppercase text-gray-600 dark:text-gray-300 tracking-wider">
-                    WhatsApp
-                  </Text>
-                  <TextInput
-                    name="whatsapp_number"
-                    type="tel"
-                    value={whatsappNumber}
-                    onValueChange={setWhatsappNumber}
-                    icon={Smartphone}
-                  />
-                </div>
-                <div className="space-y-1 col-span-2 relative">
-                  <Text className="text-xs font-black uppercase text-gray-600 dark:text-gray-300 tracking-wider">
-                    Vendido por
-                  </Text>
-                  <input
-                    name="manager_name"
-                    placeholder="Nombre del vendedor..."
-                    value={managerName}
-                    onChange={(e) => setInvoiceManagerName(e.target.value)}
-                    required
-                    autoComplete="off"
-                    onFocus={() => setActiveSuggest("seller")}
-                    onBlur={() =>
+                </CustomerPhoneField>
+                <WhatsAppField
+                  value={whatsappNumber}
+                  onChange={setWhatsappNumber}
+                  inputProps={{ type: "tel" }}
+                />
+                <SellerField
+                  value={managerName}
+                  onChange={setInvoiceManagerName}
+                  inputProps={{
+                    onFocus: () => setActiveSuggest("seller"),
+                    onBlur: () =>
                       setTimeout(
                         () =>
                           setActiveSuggest((s) => (s === "seller" ? null : s)),
                         150,
-                      )
-                    }
-                    className="w-full text-sm border border-gray-300 dark:border-gray-800 rounded-lg bg-white dark:bg-gray-900 focus:ring-2 focus:ring-larioja-azul/20 focus:border-larioja-azul transition-all duration-200 p-2 text-gray-900 dark:text-gray-100"
-                  />
+                      ),
+                  }}
+                >
                   {activeSuggest === "seller" && sellerHints.length > 0 && (
                     <ul className="absolute left-0 z-50 mt-1 max-h-48 w-full overflow-y-auto rounded-xl border border-gray-200 bg-white shadow-xl dark:border-gray-700 dark:bg-gray-900 custom-scrollbar">
                       {sellerHints.map((s) => (
@@ -829,13 +623,13 @@ export default function NewInvoicePlusDialog({
                       ))}
                     </ul>
                   )}
-                </div>
+                </SellerField>
               </div>
 
               {/* Fila 4: imagen, cantidad, valor, total */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div className="space-y-1 col-span-2 sm:col-span-1 min-w-0">
-                  <Text className="text-xs font-black uppercase text-gray-600 dark:text-gray-300 tracking-wider">
+                  <Text className={PLUS_LABEL_CLASS}>
                     Imagen de Factura
                   </Text>
                   <input
@@ -846,70 +640,26 @@ export default function NewInvoicePlusDialog({
                     className="block w-full text-xs text-gray-500 file:mr-2 file:py-2 file:px-3 file:rounded-full file:border-0 file:text-xs file:bg-larioja-azul/10 file:text-larioja-azul hover:file:bg-larioja-azul/20"
                   />
                 </div>
-                <div className="space-y-1">
-                  <Text className="text-xs font-black uppercase text-gray-600 dark:text-gray-300 tracking-wider">
-                    N° Cartones
-                  </Text>
-                  <TextInput
-                    name="cards_number"
-                    type="number"
-                    value={cardsNumber.toString()}
-                    onValueChange={(v) => {
-                      const n = parseInt(v) || 0;
-                      setCardsNumber(n);
-                      setSelectedInvoiceCards((prev) =>
-                        prev.length > n ? prev.slice(0, Math.max(0, n)) : prev,
-                      );
-                    }}
-                    required
-                  />
-                </div>
-                <div className="space-y-1">
-                  <Text className="text-xs font-black uppercase text-gray-600 dark:text-gray-300 tracking-wider">
-                    Valor Unitario
-                  </Text>
-                  <TextInput
-                    name="card_price"
-                    type="number"
-                    step="0.01"
-                    icon={DollarSign}
-                    value={cardPrice.toString()}
-                    onValueChange={(v) => setCardPrice(parseFloat(v) || 0)}
-                    required
-                    readOnly={status === "Donada"}
-                  />
-                </div>
-                <div className="space-y-1">
-                  <Text className="text-xs font-black uppercase text-gray-600 dark:text-gray-300 tracking-wider">
-                    Total
-                  </Text>
-                  <TextInput
-                    value={formatCurrency(cardsNumber * cardPrice)}
-                    disabled
-                    icon={DollarSign}
-                  />
-                  <input
-                    type="hidden"
-                    name="total_amount"
-                    value={cardsNumber * cardPrice}
-                  />
-                </div>
+                <InvoiceTotals
+                  cardsNumber={cardsNumber}
+                  cardPrice={cardPrice}
+                  status={status}
+                  onCardsNumberChange={(n) => {
+                    setCardsNumber(n);
+                    setSelectedInvoiceCards((prev) =>
+                      prev.length > n ? prev.slice(0, Math.max(0, n)) : prev,
+                    );
+                  }}
+                  onCardPriceChange={setCardPrice}
+                />
               </div>
 
               {/* Fila 5: observación con espacio para detalle */}
-              <div className="space-y-1">
-                <Text className="text-xs font-black uppercase text-gray-600 dark:text-gray-300 tracking-wider">
-                  Observación
-                </Text>
-                <textarea
-                  name="observation"
-                  placeholder="Detalles adicionales de la factura..."
-                  value={observation}
-                  onChange={(e) => setObservation(e.target.value)}
-                  rows={2}
-                  className="w-full p-2 text-sm rounded-lg border border-gray-200 dark:border-gray-800 bg-transparent dark:text-white focus:outline-none focus:ring-2 focus:ring-larioja-azul resize-none"
-                />
-              </div>
+              <ObservationField
+                value={observation}
+                onChange={setObservation}
+                rows={2}
+              />
 
               {/* Fila 6: cartones seleccionados + selector de rango */}
               <div className="space-y-1">
