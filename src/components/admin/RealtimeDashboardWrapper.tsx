@@ -54,6 +54,7 @@ import {
 } from "./dashboard/dashboard-api";
 import { formatCurrency, formatEventDate } from "./dashboard/format";
 import { useDashboardRealtime } from "./dashboard/useDashboardRealtime";
+import { useUniversalSearch } from "./dashboard/useUniversalSearch";
 import type {
   CardPriceSummary,
   CardTypeSummary,
@@ -163,10 +164,14 @@ export default function RealtimeDashboardWrapper({
   const [studentCards, setStudentCards] = useState<StudentCard[]>([]);
   const [isUnsoldReportOpen, setIsUnsoldReportOpen] = useState(false);
 
-  const [searchQuery, setSearchQuery] = useState("");
-  const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
-  const [isSearching, setIsSearching] = useState(false);
-  const [showSearchResults, setShowSearchResults] = useState(false);
+  const {
+    searchQuery,
+    setSearchQuery,
+    searchResults,
+    isSearching,
+    showSearchResults,
+    resetSearch,
+  } = useUniversalSearch();
 
   const [isQuickCardDetailOpen, setIsQuickCardDetailOpen] = useState(false);
   const [quickCardDetail, setQuickCardDetail] = useState<SearchCardDetail | null>(null);
@@ -513,46 +518,8 @@ export default function RealtimeDashboardWrapper({
     });
   };
 
-  useEffect(() => {
-    let isMounted = true;
-    const timer = setTimeout(async () => {
-      if (searchQuery.trim().length >= 2) {
-        setIsSearching(true);
-        const res = await fetch(`/api/search?q=${encodeURIComponent(searchQuery)}`);
-        const json = await res.json();
-        if (isMounted) {
-          if (json.success && json.results) {
-            setSearchResults(json.results);
-            setShowSearchResults(true);
-          }
-          setIsSearching(false);
-        }
-      } else {
-        setSearchResults([]);
-        setShowSearchResults(false);
-      }
-    }, 300);
-
-    return () => {
-      isMounted = false;
-      clearTimeout(timer);
-    };
-  }, [searchQuery]);
-
-  useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      const target = event.target as HTMLElement;
-      if (!target.closest(".search-container")) {
-        setShowSearchResults(false);
-      }
-    };
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
-
   const handleSearchResultClick = async (result: SearchResult) => {
-    setShowSearchResults(false);
-    setSearchQuery("");
+    resetSearch();
 
     if (result.type === "invoice") {
       setIsLoadingDrillDown(true);
