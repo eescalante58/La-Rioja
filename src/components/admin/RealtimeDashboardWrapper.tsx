@@ -62,6 +62,7 @@ import CustomerInvoicesModal from "./dashboard/CustomerInvoicesModal";
 import QuickCardDetailModal from "./dashboard/QuickCardDetailModal";
 import StudentCardsModal from "./dashboard/StudentCardsModal";
 import RealizedSalesModal from "./dashboard/RealizedSalesModal";
+import CustomerListModal from "./dashboard/CustomerListModal";
 import type {
   CardPriceSummary,
   CardTypeSummary,
@@ -173,7 +174,6 @@ export default function RealtimeDashboardWrapper({
   const [whatsAppInvoice, setWhatsAppInvoice] = useState<InvoiceWithCards | null>(null);
 
   const [isCustomerListOpen, setIsCustomerListOpen] = useState(false);
-  const [customerList, setCustomerList] = useState<Customer[]>([]);
 
   const [isRealizedOpen, setIsRealizedOpen] = useState(false);
 
@@ -267,17 +267,9 @@ export default function RealtimeDashboardWrapper({
   const handleStudentDrillDown = (student: LevelStudent) =>
     setStudentModal(student);
 
-  const handleCustomerDrillDown = async () => {
+  const handleCustomerDrillDown = () => {
     if (!data.companyId) return;
-    setIsLoadingDrillDown(true);
-    const res = await dashApi<DashApiResponse<Customer[]>>("customers");
-    if (res.success && res.data) {
-      setCustomerList(res.data);
-      setIsCustomerListOpen(true);
-    } else {
-      alert("Error al cargar clientes: " + (res.error || "Sin datos"));
-    }
-    setIsLoadingDrillDown(false);
+    setIsCustomerListOpen(true);
   };
 
   const handleRealizedDrillDown = () => {
@@ -1276,79 +1268,9 @@ export default function RealtimeDashboardWrapper({
       />
 
       {/* Modal: Listado de Clientes Registrados */}
-      <Dialog
-        open={isCustomerListOpen}
-        onClose={() => setIsCustomerListOpen(false)}
-        static={true}
-      >
-        <div className="fixed inset-0 bg-black/50 sm:backdrop-blur-sm z-[100]" />
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-2 sm:p-4">
-          <DialogPanel className="max-w-2xl w-full bg-white dark:bg-gray-950 p-4 sm:p-6 rounded-2xl sm:shadow-xl border border-gray-200 dark:border-gray-800 max-h-[90vh] flex flex-col">
-            <div className="flex items-center justify-between mb-6 flex-shrink-0">
-              <div className="flex items-center gap-3">
-                <div className="p-2 bg-emerald-50 dark:bg-emerald-500/10 rounded-lg text-emerald-600 dark:text-emerald-400">
-                  <Users size={24} />
-                </div>
-                <div>
-                  <Title className="dark:text-white uppercase tracking-tight">
-                    Clientes Registrados
-                  </Title>
-                  <Text className="text-xs">Base de datos promocional</Text>
-                </div>
-              </div>
-              <Button
-                variant="light"
-                icon={X}
-                onClick={() => setIsCustomerListOpen(false)}
-              />
-            </div>
-
-            <div className="flex-1 overflow-auto pr-1 custom-scrollbar">
-              <MobileCardTable className="sm:min-w-[400px] md:min-w-full">
-                <Table>
-                  <TableHead>
-                    <TableRow>
-                      <TableHeaderCell>Nombre del Cliente</TableHeaderCell>
-                      <TableHeaderCell>Número de Teléfono</TableHeaderCell>
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {customerList.map((customer) => (
-                      <TableRow key={customer.id}>
-                        <TableCell className="font-medium text-slate-700 dark:text-slate-200 truncate max-w-[200px]">
-                          {customer.customer_name}
-                        </TableCell>
-                        <TableCell className="whitespace-nowrap">
-                          <div className="flex items-center gap-2 text-slate-500 dark:text-slate-400">
-                            <Smartphone size={14} />
-                            {customer.phone_number}
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                    {customerList.length === 0 && (
-                      <TableRow>
-                        <TableCell colSpan={2} className="text-center italic py-8">
-                          No hay clientes registrados aún.
-                        </TableCell>
-                      </TableRow>
-                    )}
-                  </TableBody>
-                </Table>
-              </MobileCardTable>
-            </div>
-
-            <div className="mt-8 flex-shrink-0">
-              <Button
-                onClick={() => setIsCustomerListOpen(false)}
-                className="w-full bg-larioja-azul"
-              >
-                Cerrar
-              </Button>
-            </div>
-          </DialogPanel>
-        </div>
-      </Dialog>
+      {isCustomerListOpen && (
+        <CustomerListModal onClose={() => setIsCustomerListOpen(false)} />
+      )}
 
       {/* Modal: Cartones Reportados (/registro — modo Participantes) */}
       <Dialog
