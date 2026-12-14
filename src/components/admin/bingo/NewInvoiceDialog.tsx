@@ -41,7 +41,10 @@ const EDIT_LABEL_CLASS =
 interface NewInvoiceDialogProps {
   isOpen: boolean;
   onClose: () => void;
-  /** Factura a consultar/editar; null si es nueva. */
+  /**
+   * Factura a consultar/editar. Es `null` solo mientras el diálogo está
+   * cerrado: las facturas nuevas se crean en "Nueva Factura Plus".
+   */
   invoice: InvoiceWithCards | null;
   currentEvent: InvoiceEventContext | null;
   countries: CountryCode[];
@@ -144,11 +147,11 @@ export default function NewInvoiceDialog({
   }, [isOpen, currentEvent?.eventId, invoice]);
 
   const loadInitialData = async () => {
-    if (!currentEvent) return;
+    if (!currentEvent || !invoice) return;
     const seq = ++loadSeq.current;
     setLoadingInitial(true);
 
-    const targetInvNum = invoice?.invoice_number ? String(invoice.invoice_number).trim() : null;
+    const targetInvNum = invoice.invoice_number ? String(invoice.invoice_number).trim() : null;
 
     /**
      * Consulta (readOnly): los cartones son siempre los de la factura.
@@ -159,7 +162,7 @@ export default function NewInvoiceDialog({
     if (readOnly) {
       try {
         let nums: number[] = [];
-        if (invoice?.associated_cards && invoice.associated_cards.length > 0) {
+        if (invoice.associated_cards && invoice.associated_cards.length > 0) {
           nums = invoice.associated_cards.map(Number);
         } else if (targetInvNum) {
           const res = await fetch(`/api/invoice?n=${encodeURIComponent(targetInvNum)}`);
@@ -255,7 +258,6 @@ export default function NewInvoiceDialog({
    */
   const handleSave = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!invoice) return;
     if (!validateCardSelection(selectedCards, cardsNumber)) return;
 
     setLoading(true);
@@ -272,6 +274,9 @@ export default function NewInvoiceDialog({
     });
     setLoading(false);
   };
+
+  // Sin factura no hay nada que editar ni consultar (el diálogo está cerrado).
+  if (!invoice) return null;
 
   return (
     <Dialog open={isOpen} onClose={onClose} static={true}>
@@ -296,7 +301,7 @@ export default function NewInvoiceDialog({
             {/* Consulta (readOnly): layout denso para que toda la factura
                 quepa en pantalla sin scroll vertical. */}
             <div className={`${readOnly ? "p-4 space-y-3" : "p-6 space-y-6"} overflow-y-auto custom-scrollbar`}>
-              {invoice && <input type="hidden" name="id" value={invoice.id} />}
+              <input type="hidden" name="id" value={invoice.id} />
               <input type="hidden" name="company_id" value={currentEvent?.companyId} />
               <input type="hidden" name="event_id" value={currentEvent?.eventId} />
 
@@ -321,7 +326,7 @@ export default function NewInvoiceDialog({
                   labelClassName={EDIT_LABEL_CLASS}
                   inputExtraClassName="disabled:opacity-50"
                   before={
-                    invoice?.created_at && (
+                    invoice.created_at && (
                       <div className="space-y-1 mb-2">
                         <Text className="text-[10px] font-bold uppercase text-gray-400 tracking-wider">Registrado (created_at)</Text>
                         <input
@@ -358,13 +363,13 @@ export default function NewInvoiceDialog({
                     name="customer_email"
                     type="email"
                     placeholder="juan@ejemplo.com"
-                    defaultValue={invoice?.customer_email ?? undefined}
+                    defaultValue={invoice.customer_email ?? undefined}
                     disabled={readOnly}
                   />
                 </div>
               </div>
 
-              {invoice?.send_whatsapp_message && (
+              {invoice.send_whatsapp_message && (
                 <div className="p-3 bg-green-50 dark:bg-green-900/20 border border-green-100 dark:border-green-800/30 rounded-lg">
                   <Text className="text-[10px] font-bold uppercase text-green-600 dark:text-green-400 tracking-wider mb-1 flex items-center gap-1">
                     <CheckCircle size={12} /> Registro de envío WhatsApp
@@ -400,7 +405,7 @@ export default function NewInvoiceDialog({
                       variant="light"
                       icon={MessageCircle}
                       className="text-green-500"
-                      onClick={() => invoice && onWhatsApp(invoice)}
+                      onClick={() => onWhatsApp(invoice)}
                     />
                   }
                 />
@@ -432,7 +437,7 @@ export default function NewInvoiceDialog({
                       className="block w-full text-xs text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-xs file:bg-larioja-azul/10 file:text-larioja-azul hover:file:bg-larioja-azul/20"
                     />
                   )}
-                  {invoice?.url_invoice && (
+                  {invoice.url_invoice && (
                     <a
                       href={invoice.url_invoice}
                       target="_blank"
@@ -547,7 +552,7 @@ export default function NewInvoiceDialog({
               <Button variant="secondary" onClick={onClose} disabled={loading} type="button">
                 {readOnly ? "Cerrar" : "Cancelar"}
               </Button>
-              {!readOnly && invoice && (
+              {!readOnly && (
                 <Button type="submit" loading={loading} className="bg-larioja-azul">
                   Actualizar Factura
                 </Button>
