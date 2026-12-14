@@ -1,58 +1,14 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
-import Link from "next/link";
-import {
-  Card,
-  Title,
-  Text,
-  Grid,
-  Metric,
-  Flex,
-  Badge,
-  Dialog,
-  DialogPanel,
-  Table,
-  TableHead,
-  TableRow,
-  TableHeaderCell,
-  TableBody,
-  TableCell,
-  Button,
-  AreaChart,
-} from "@tremor/react";
-import {
-  FileEdit,
-  Users,
-  Ticket,
-  TrendingUp,
-  X,
-  DollarSign,
-  User,
-  MessageSquare,
-  ArrowLeft,
-  PlusSquare,
-  MinusSquare,
-  LayoutGrid,
-  BookOpen,
-  Search,
-  Smartphone,
-  ClipboardList,
-  FileText,
-  Calendar,
-} from "lucide-react";
-import dynamic from "next/dynamic";
+import { useState, useEffect } from "react";
 import NewInvoiceDialog from "./bingo/NewInvoiceDialog";
 import WhatsAppPopup from "./bingo/WhatsAppPopup";
 import UnsoldCardsReportDialog from "./UnsoldCardsReportDialog";
-import MobileCardTable from "./MobileCardTable";
-import { singleRelation } from "@/lib/utils";
 import {
   dashApi,
   fetchInvoiceByNumber,
   type DashApiResponse,
 } from "./dashboard/dashboard-api";
-import { formatCurrency, formatEventDate } from "./dashboard/format";
 import { useDashboardRealtime } from "./dashboard/useDashboardRealtime";
 import DashboardHeader from "./dashboard/DashboardHeader";
 import TopCustomersCard from "./dashboard/TopCustomersCard";
@@ -72,22 +28,9 @@ import RegisteredCardsModal from "./dashboard/RegisteredCardsModal";
 import type {
   CardPriceSummary,
   CardTypeSummary,
-  Customer,
-  CustomerInvoice,
   DashboardData,
-  DateInvoice,
-  GroupInvoice,
-  InvoiceCard,
   LevelAssignment,
   LevelStudent,
-  ManagerBreakdown,
-  RecentContact,
-  RecentInvoice,
-  RegisteredCard,
-  SalesSummaryGroup,
-  StudentCard,
-  DailySale,
-  TopCustomer,
 } from "@/app/admin/dashboard-core";
 import type {
   CountryCode,
@@ -112,7 +55,6 @@ export default function RealtimeDashboardWrapper({
   /** Modal "Ventas del <fecha del evento>" abierto desde el gráfico de avance. */
   const [isEventDateSummaryOpen, setIsEventDateSummaryOpen] = useState(false);
   const [isManagerDetailOpen, setIsManagerDetailOpen] = useState(false);
-  const [isLoadingDrillDown, setIsLoadingDrillDown] = useState(false);
   /** Cliente abierto en el modal de facturas (null = cerrado). */
   const [customerModalName, setCustomerModalName] = useState<string | null>(null);
   const [cardTypeSummary, setCardTypeSummary] = useState<CardTypeSummary[]>([]);
@@ -122,7 +64,6 @@ export default function RealtimeDashboardWrapper({
   /** Alumno abierto en el modal de cartones (null = cerrado). */
   const [studentModal, setStudentModal] = useState<LevelStudent | null>(null);
   const [isUnsoldReportOpen, setIsUnsoldReportOpen] = useState(false);
-
 
   /** Cartón abierto en el detalle rápido (null = cerrado). */
   const [quickCard, setQuickCard] = useState<SearchCardDetail | null>(null);
